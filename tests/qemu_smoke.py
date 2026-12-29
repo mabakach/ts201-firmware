@@ -24,6 +24,12 @@ CHECKS: list[tuple[str, str]] = [
     ("uname -m", r"^ppc$"),
     ("grep -m1 '^cpu' /proc/cpuinfo", r"750"),
     ("awk '/MemTotal/ {print ($2 < 131072)}' /proc/meminfo", r"^1$"),
+    ("mdadm --version 2>&1", r"mdadm - v"),
+    ("ksmbd.mountd --version 2>&1", r"ksmbd-tools version"),
+    ("command -v exportfs", r"exportfs$"),
+    ("lighttpd -v", r"lighttpd/1\.4.*ssl"),
+    ("command -v dropbear", r"dropbear$"),
+    ("smartctl --version", r"smartctl \d"),
 ]
 
 console: pexpect.spawn
