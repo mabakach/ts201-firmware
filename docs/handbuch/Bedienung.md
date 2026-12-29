@@ -32,7 +32,7 @@ Exit-Code: 0 erledigt, 1 fehlgeschlagen, 2 ungültiger Aufruf, 3 Platte in Benut
 
 ## Netzwerk und Rückfalladresse
 
-> In QEMU geprüft, noch nicht am Gerät. mDNS und die Weboberfläche sind geplant ([Plan](../superpowers/plans/2026-12-29-web-interface.md)).
+> In QEMU geprüft, noch nicht am Gerät. Die Weboberfläche ist geplant ([Plan](../superpowers/plans/2026-12-29-web-interface.md)).
 
 Vorgabe ist DHCP, der Hostname ist `ts201`. Bekommt das Gerät keine Adresse, fragt es weiter und gilt so lange:
 
@@ -58,6 +58,13 @@ Ist die Rückfalladresse schon vergeben, übernimmt das Gerät sie nicht und sch
 - Die Adresse ist im Router oder in der eigenen Liste als fest vergeben eingetragen.
 
 In einem anderen Netz ist das Gerät unter der Rückfalladresse nicht erreichbar. Dann hilft die [serielle Konsole](Serielle-Konsole.md).
+
+## Im Netz finden
+
+Das Gerät meldet sich per mDNS als `<hostname>.local`, ab Werk `ts201.local`, auch mit der Rückfalladresse. Angekündigt sind SMB, HTTPS und, solange eingeschaltet, SSH:
+
+    ssh root@ts201.local
+    smb://ts201.local
 
 ## Benutzer und Freigaben
 

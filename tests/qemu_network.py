@@ -58,13 +58,29 @@ def without_server(checks: Checks, guest: Guest) -> None:
     checks.expect(guest, "grep -c 'fallback address in use' /var/log/messages", r"^[1-9]")
 
 
+def announced(checks: Checks, capture: str, name: str, *labels: bytes) -> None:
+    """The names in the multicast packets the guest sent."""
+    with open(capture, "rb") as file:
+        traffic = file.read()
+    missing = [label for label in labels if label not in traffic]
+    checks.check(name, not missing, missing)
+
+
 def main() -> int:
     checks = Checks()
     try:
-        with Guest([ROOT], network="hubport,hubid=0") as guest:
+        with Guest([ROOT], network="hubport,hubid=0", capture="/tmp/alone.pcap") as guest:
             without_server(checks, guest)
-        with Guest([ROOT]) as guest:
+        announced(checks, "/tmp/alone.pcap", "announced without DHCP",
+                  b"\x05ts201\x05local", b"\x04_smb", b"\x06_https", b"\x04_ssh")
+        with Guest([ROOT], capture="/tmp/mdns.pcap") as guest:
             addresses(checks, guest, "with DHCP: leased address", ["10.0.2.15/24"], [FALLBACK])
+            guest.run("sleep 15")
+            announced(checks, "/tmp/mdns.pcap", "announced with its services",
+                      b"\x05ts201\x05local", b"\x04_smb", b"\x06_https", b"\x04_ssh")
+            checks.expect(guest, "ps | grep -c '[a]vahi-daemon: running'", r"^[1-9]")
+            guest.run("printf 'hostname = box\\n' > /config/ts201.conf && ts201-web apply && sleep 15")
+            announced(checks, "/tmp/mdns.pcap", "a new name is announced", b"\x03box\x05local")
     except (pexpect.TIMEOUT, pexpect.EOF) as error:
         checks.check("guest answers", False, type(error).__name__)
     return checks.result()

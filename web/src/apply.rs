@@ -159,6 +159,35 @@ fn fallback_file(fallback: &Address) -> String {
     )
 }
 
+/// The files of avahi-daemon. The host name passed the checks of the parser, so
+/// it needs no escaping.
+fn avahi(config: &Config) -> Vec<Output> {
+    let daemon = format!(
+        "[server]\nhost-name={}\n[publish]\npublish-workstation=no\n",
+        config.hostname
+    );
+    let service = |name, kind: &str, port: u16| Output {
+        name,
+        mode: 0o644,
+        content: format!(
+            "<?xml version=\"1.0\" standalone='no'?>\n\
+             <!DOCTYPE service-group SYSTEM \"avahi-service.dtd\">\n\
+             <service-group>\n  <name replace-wildcards=\"yes\">%h</name>\n  \
+             <service><type>{kind}._tcp</type><port>{port}</port></service>\n\
+             </service-group>\n"
+        ),
+    };
+    let mut files = vec![
+        Output { name: "avahi-daemon.conf", mode: 0o644, content: daemon },
+        service("avahi-services/smb.service", "_smb", 445),
+        service("avahi-services/https.service", "_https", 443),
+    ];
+    if config.ssh.enabled {
+        files.push(service("avahi-services/ssh.service", "_ssh", 22));
+    }
+    files
+}
+
 fn outputs(config: &Config, root: &Path) -> Result<(Vec<Output>, Vec<String>), String> {
     let system = |name: &str, fallback: &str| {
         fs::read_to_string(root.join("etc").join(name)).unwrap_or_else(|_| fallback.into())
@@ -189,6 +218,7 @@ fn outputs(config: &Config, root: &Path) -> Result<(Vec<Output>, Vec<String>), S
         file("interfaces", 0o644, interfaces(config)),
         file("authorized_keys", 0o600, keys),
     ];
+    outputs.extend(avahi(config));
     if let Network::Dhcp { fallback } = &config.network {
         outputs.push(file("fallback", 0o644, fallback_file(fallback)));
     }
@@ -197,7 +227,14 @@ fn outputs(config: &Config, root: &Path) -> Result<(Vec<Output>, Vec<String>), S
 
 fn write_all(config: &Config, root: &Path, outputs: &[Output]) -> Result<(), String> {
     let directory = root.join("run/ts201");
-    fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+    let services = directory.join("avahi-services");
+    fs::create_dir_all(&services).map_err(|e| e.to_string())?;
+    if !config.ssh.enabled {
+        match fs::remove_file(services.join("ssh.service")) {
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        }
+    }
     for output in outputs {
         replace_file(&directory.join(output.name), output.mode, &output.content)?;
     }
@@ -255,6 +292,7 @@ pub fn apply_live(config_path: &Path) -> Result<Vec<String>, Vec<String>> {
     }
 
     run("hostname", &[&config.hostname], &mut warnings);
+    run("/etc/init.d/S50avahi-daemon", &["restart"], &mut warnings);
     run("/etc/init.d/S50dropbear", &["restart"], &mut warnings);
     run("/etc/init.d/S60ksmbd", &["restart"], &mut warnings);
     if new_network {

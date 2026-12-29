@@ -1,0 +1,23 @@
+#!/bin/sh
+# mDNS: announce the device and its services, with the generated configuration.
+# Replaces the script of the avahi package.
+
+CONF=/run/ts201/avahi-daemon.conf
+
+start() {
+    avahi-daemon -D -f "$CONF"
+}
+
+stop() {
+    avahi-daemon -f "$CONF" -c 2>/dev/null || return 0
+    avahi-daemon -f "$CONF" -k
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart | reload)
+        stop
+        start
+        ;;
+esac

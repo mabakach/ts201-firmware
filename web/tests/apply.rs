@@ -160,3 +160,23 @@ fn dhcp_writes_the_fallback_for_the_hook() {
     apply(&file, &root).unwrap();
     assert!(!root.join("run/ts201/fallback").exists());
 }
+
+#[test]
+fn the_device_is_announced_with_its_services() {
+    let (root, file) = root("mdns", "hostname = box\n");
+    apply(&file, &root).unwrap();
+    let daemon = read(&root, "avahi-daemon.conf");
+    assert!(daemon.contains("host-name=box\n"), "{daemon}");
+    // Built without D-Bus, the daemon refuses to start on this key.
+    assert!(!daemon.contains("enable-dbus"), "{daemon}");
+    for (name, kind, port) in [("smb", "_smb", 445), ("https", "_https", 443), ("ssh", "_ssh", 22)] {
+        let service = read(&root, &format!("avahi-services/{name}.service"));
+        assert!(service.contains(&format!("<type>{kind}._tcp</type>")), "{service}");
+        assert!(service.contains(&format!("<port>{port}</port>")), "{service}");
+    }
+
+    fs::write(&file, "[ssh]\nenabled = no\n").unwrap();
+    apply(&file, &root).unwrap();
+    assert!(!root.join("run/ts201/avahi-services/ssh.service").exists());
+    assert!(root.join("run/ts201/avahi-services/smb.service").exists());
+}
