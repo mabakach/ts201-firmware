@@ -27,7 +27,7 @@ Stand 2026-12-29.
 | GPT fdisk (`sgdisk`) | 1.0.10 | Partitionen |
 | smartmontools | 7.5 | Plattenzustand |
 | OpenSSL | 3.6.2 | TLS |
-| lighttpd | 1.4.82 | für die spätere Weboberfläche |
+| lighttpd | 1.4.82 | HTTPS der Weboberfläche |
 | util-linux (Bibliotheken) | 2.41.4 | |
 | GLib | 2.86.5 | für ksmbd-tools |
 | libnl | 3.11.0 | für ksmbd-tools |

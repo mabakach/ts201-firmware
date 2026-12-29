@@ -23,6 +23,7 @@ Bricht beim ersten fehlgeschlagenen Schritt ab.
 | `tests/qemu_persist.py` | SSH-Host-Schlüssel und Anmeldeschlüssel bleiben |
 | `tests/qemu_disks.py` | RAID 1/0 und Einzelplatten, Ausfall und Ersatz, fremde Platten unverändert |
 | `tests/qemu_services.py` | SMB-Rechte, Passwörter, fehlende Volumes, fehlerhafte Konfiguration |
+| `tests/qemu_web.py` | HTTPS, Umleitung von HTTP, Zertifikat bleibt, `lighttpd` nicht als root |
 | `tests/qemu_health.py` | SMART-Zustand, Plattenausfall im Protokoll, Speicher bei 200 MiB über SMB |
 
 ## Einzeln

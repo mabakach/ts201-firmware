@@ -66,6 +66,7 @@ Ausgaben liegen im Volume `ts201-output` (bzw. `TS201_OUTPUT`), Downloads in `ts
 | `web/` | `./build.sh all` (baut `ts201-web` immer neu) |
 | `board/ts201/linux.fragment` | `./build.sh linux-reconfigure all` |
 | Defconfig | `./build.sh <name>_defconfig`, dann `./build.sh all` |
+| Option eines schon gebauten Pakets | zusätzlich `./build.sh <paket>-dirclean all` |
 | Paket entfernt, Toolchain geändert | `./build.sh clean`, Defconfig laden, `./build.sh all` |
 
 Buildroot lässt Optionen mit unerfüllten Abhängigkeiten stillschweigend weg. `build.sh` prüft das und bricht ab.

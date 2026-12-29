@@ -1,0 +1,25 @@
+#!/bin/sh
+# The certificate of the web interface: self signed, made on the first start and
+# kept in /config. The dates are fixed because the clock may not be set yet.
+
+TLS=/config/tls
+
+start() {
+    [ -s "$TLS/cert.pem" ] && [ -s "$TLS/key.pem" ] && return 0
+    name=$(cat /run/ts201/hostname 2>/dev/null || echo ts201).local
+    mkdir -p "$TLS"
+    umask 077
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+        -keyout "$TLS/key.tmp" -out "$TLS/cert.tmp" \
+        -not_before 20260101000000Z -not_after 20371231000000Z \
+        -subj "/CN=$name" -addext "subjectAltName=DNS:$name" 2>/dev/null &&
+        sync &&
+        mv "$TLS/key.tmp" "$TLS/key.pem" &&
+        mv "$TLS/cert.tmp" "$TLS/cert.pem"
+}
+
+case "$1" in
+    start) start ;;
+    stop) ;;
+    restart | reload) start ;;
+esac

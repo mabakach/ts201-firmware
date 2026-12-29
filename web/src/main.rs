@@ -4,6 +4,7 @@ use std::process::{Command, ExitCode, Stdio};
 
 use ts201_web::apply;
 use ts201_web::storage::{self, Error, Health, Mode, Smart};
+use ts201_web::{serve, ui};
 
 const CONFIG: &str = "/config/ts201.conf";
 const PASSWORDS: &str = "/config/ksmbd/ksmbdpwd.db";
@@ -11,6 +12,7 @@ const PASSWORDS: &str = "/config/ksmbd/ksmbdpwd.db";
 const USAGE: &str = "usage: ts201-web --version
        ts201-web apply [--config <file>] [--root <dir>]
        ts201-web passwd <user>
+       ts201-web serve
        ts201-web storage list|status|mount
        ts201-web storage create --mode raid1|raid0|single --erase <disk>...
        ts201-web storage replace --erase <volume> <disk>
@@ -188,6 +190,17 @@ fn passwd_command(args: &[String]) -> Result<(), Error> {
     Ok(())
 }
 
+const SOCKET: &str = "/run/ts201/web.sock";
+
+/// The device the web interface runs on.
+struct Device;
+impl ui::System for Device {}
+
+fn serve_command() -> Result<(), Error> {
+    let state = ui::State::new(CONFIG.into(), "/".into(), Box::new(Device));
+    serve::serve(Path::new(SOCKET), state).map_err(failed)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
@@ -197,6 +210,7 @@ fn main() -> ExitCode {
         }
         Some("apply") => apply_command(&args[1..]),
         Some("passwd") => passwd_command(&args[1..]),
+        Some("serve") if args.len() == 1 => serve_command(),
         Some("storage") => storage_command(&args[1..]),
         _ => Err(wrong_call()),
     };

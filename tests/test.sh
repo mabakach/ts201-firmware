@@ -15,4 +15,5 @@ python3 tests/test_check_defconfig.py
 ./build.sh run python3 /src/tests/qemu_persist.py
 ./build.sh run python3 /src/tests/qemu_disks.py
 ./build.sh run python3 /src/tests/qemu_services.py
+./build.sh run python3 /src/tests/qemu_web.py
 ./build.sh run python3 /src/tests/qemu_health.py
