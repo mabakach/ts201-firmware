@@ -16,7 +16,7 @@
 - SquashFS höchstens `12582912` Bytes. RAM 128 MB; QEMU läuft mit 128 MB.
 - Platten werden nur nach ausdrücklicher Bestätigung beschrieben.
 - Im Image liegen weder Schlüssel noch Passwörter noch Zertifikate.
-- Vorgabe: DHCP; Rückfall `192.168.5.250/24`, Gateway `192.168.5.1`, DNS `192.168.5.1 9.9.9.9`; Hostname `ts201`.
+- Vorgabe: DHCP; Rückfall `192.168.5.50/24`, Gateway `192.168.5.1`, DNS `192.168.5.1 9.9.9.9`; Hostname `ts201`.
 - Code und Kommentare englisch, Dokumentation und Oberfläche deutsch.
 - Jeder Task endet mit `./build.sh all && tests/test.sh` grün und einem Commit.
 
@@ -63,7 +63,7 @@ fn dhcp_falls_back_to_the_default_address() {
     assert_eq!(config.hostname, "ts201");
     let Network::Dhcp { fallback } = config.network else { panic!() };
     assert_eq!(fallback, default_address());
-    assert_eq!(fallback.address.to_string(), "192.168.5.250");
+    assert_eq!(fallback.address.to_string(), "192.168.5.50");
     assert_eq!(fallback.prefix, 24);
     assert_eq!(fallback.gateway.to_string(), "192.168.5.1");
 }
@@ -81,7 +81,7 @@ fn the_fallback_can_be_changed() {
 In `web/tests/apply.rs`: bei DHCP enthält `run/ts201/interfaces` die Zeile `iface eth0 inet manual` und `-x hostname:ts201`, und `run/ts201/fallback` ist
 
 ```
-ADDRESS=192.168.5.250
+ADDRESS=192.168.5.50
 PREFIX=24
 GATEWAY=192.168.5.1
 DNS="192.168.5.1 9.9.9.9"
@@ -93,9 +93,9 @@ Bei `static` gibt es keine Datei `fallback`.
 - [ ] **Step 3: Implement.** `interfaces()` schreibt bei DHCP `iface eth0 inet manual` mit `up udhcpc -i eth0 -p /run/udhcpc.eth0.pid -t3 -T3 -A30 -b -R -x hostname:<name>` und `down`, das den Prozess beendet und `ip addr flush dev eth0` ausführt. `BR2_SYSTEM_DHCP` in `ts201_qemu_defconfig` darf die erzeugte Datei nicht ersetzen.
 - [ ] **Step 4:** Tests wie in Step 2. Expected: PASS.
 - [ ] **Step 5: Failing system test** `tests/qemu_network.py`, in `tests/test.sh` eintragen:
-  - `network="hubport,hubid=0"`: innert 60 s zeigt `ip -4 addr show eth0` `192.168.5.250/24`, `ip route` `default via 192.168.5.1`; nach weiteren 45 s noch immer.
-  - Danach im Gast `interface=eth0 ip=10.0.2.15 subnet=255.255.255.0 router=10.0.2.2 /usr/share/udhcpc/default.script bound`: `192.168.5.250` ist weg, `10.0.2.15` da.
-  - `network="user"`: Adresse `10.0.2.15`, kein `192.168.5.250`.
+  - `network="hubport,hubid=0"`: innert 60 s zeigt `ip -4 addr show eth0` `192.168.5.50/24`, `ip route` `default via 192.168.5.1`; nach weiteren 45 s noch immer.
+  - Danach im Gast `interface=eth0 ip=10.0.2.15 subnet=255.255.255.0 router=10.0.2.2 /usr/share/udhcpc/default.script bound`: `192.168.5.50` ist weg, `10.0.2.15` da.
+  - `network="user"`: Adresse `10.0.2.15`, kein `192.168.5.50`.
   - Vergebene Adresse: im Lauf ohne DHCP die Rückfalladresse entfernen und den Hook mit `ARPING=false` in der Umgebung aufrufen (`arping -D` meldet Konflikt): keine Adresse, `grep 'fallback address in use' /var/log/messages` trifft.
 - [ ] **Step 6:** Run `./build.sh run python3 /src/tests/qemu_network.py`. Expected: FAIL.
 - [ ] **Step 7: Hook** `50-fallback`: Argument `leasefail|nak` — hat `$interface` keine IPv4-Adresse, `${ARPING:-arping} -D -q -c 2 -I $interface $ADDRESS`; bei Erfolg `ip addr add $ADDRESS/$PREFIX dev $interface label $interface:fb`, Default-Route, `/etc/resolv.conf`; sonst `logger 'fallback address in use'`. Argument `bound|renew` — Adresse mit Label `$interface:fb` entfernen, falls vorhanden.
@@ -162,7 +162,7 @@ Bei `static` gibt es keine Datei `fallback`.
 - Consumes: `Network`, `Address`, `default_address`, `ui::State`, `System::apply`
 - Produces: `GET|POST /network` (Felder `hostname`, `mode`, `address` als `a.b.c.d/n`, `gateway`, `dns`; bei `dhcp` beschriftet als Rückfalladresse), `POST /network/confirm`
 
-- [ ] **Step 1: Failing tests:** Seite zeigt Vorgaben (`ts201`, `dhcp`, `192.168.5.250/24`); ungültige Adresse zeigt die Meldung von `config::parse`, Datei unverändert; gültige Änderung schreibt `ts201.conf` und `ts201.conf.previous` und ruft `apply`; ohne Bestätigung stellt `State::tick(now + 90 s)` die alte Datei wieder her und ruft `apply`; mit Bestätigung verschwindet `.previous` und `.good` ist neu; zweite Änderung vor Bestätigung behält die älteste `.previous`; reine Hostname-Änderung braucht keine Bestätigung.
+- [ ] **Step 1: Failing tests:** Seite zeigt Vorgaben (`ts201`, `dhcp`, `192.168.5.50/24`); ungültige Adresse zeigt die Meldung von `config::parse`, Datei unverändert; gültige Änderung schreibt `ts201.conf` und `ts201.conf.previous` und ruft `apply`; ohne Bestätigung stellt `State::tick(now + 90 s)` die alte Datei wieder her und ruft `apply`; mit Bestätigung verschwindet `.previous` und `.good` ist neu; zweite Änderung vor Bestätigung behält die älteste `.previous`; reine Hostname-Änderung braucht keine Bestätigung.
 - [ ] **Step 2–4:** rot, umsetzen (ein Thread ruft `tick` jede Sekunde; `S35apply start` kopiert vorhandene `.previous` über `ts201.conf`), grün.
 - [ ] **Step 5:** `qemu_web.py`: feste Adresse `10.0.2.15/24` setzen und bestätigen; zweite Änderung auf `10.9.9.9/24` nicht bestätigen: nach 120 s wieder erreichbar. Gleicher Fall mit Neustart statt Warten.
 - [ ] **Step 6:** Voller Lauf, Commit `web: network settings`.
