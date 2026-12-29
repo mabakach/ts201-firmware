@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use ts201_web::storage::{check_count, inventory, our_array, smart_state, Health, Mode, Smart};
+use ts201_web::storage::{add_unassembled, check_count, inventory, our_array, smart_state, Health, Mode, Smart};
 
 const GIB: u64 = 1 << 30;
 
@@ -110,4 +110,71 @@ fn smart_state_from_smartctl_output() {
     assert_eq!(smart_state("SMART support is: Unavailable - device lacks SMART capability.\n"),
                Smart::Unknown);
     assert_eq!(smart_state(""), Smart::Unknown);
+}
+
+#[test]
+fn an_array_without_a_file_system_is_an_incomplete_volume() {
+    let sys = sys_block("half", &[("sda", 2 * GIB, &["sda1"]), ("sdb", 2 * GIB, &["sdb1"])]);
+    let active = "md1 : active raid1 sdb1[1] sda1[0]\n      2093 blocks super 1.2 [2/2] [UU]\n";
+    let found = inventory(&sys, active, "");
+    assert_eq!(found.volumes[0].health, Health::Incomplete);
+    assert_eq!(found.volumes[0].disks, ["sda", "sdb"]);
+    assert_eq!(found.disks[0].volume, Some(1));
+    assert!(!found.disks[0].foreign);
+
+    // A stripe with a missing member stays inactive and holds its disk.
+    let inactive = "md2 : inactive sda1[0](S)\n      2093 blocks super 1.2\n";
+    let found = inventory(&sys, inactive, "");
+    assert_eq!((found.volumes[0].index, found.volumes[0].health), (2, Health::Incomplete));
+    assert_eq!(found.disks[0].volume, Some(2));
+
+    // Arrays with other numbers are not ours.
+    let other = "md9 : active raid1 sda1[0]\n      2093 blocks [2/1] [U_]\n";
+    assert!(inventory(&sys, other, "").volumes.is_empty());
+}
+
+#[test]
+fn a_failed_member_still_belongs_to_its_volume() {
+    let sys = sys_block("failed", &[("sda", 2 * GIB, &["sda1"]), ("sdb", 2 * GIB, &["sdb1"])]);
+    let mdstat = "md1 : active raid1 sdb1[1](F) sda1[0]\n      2093 blocks super 1.2 [2/1] [U_]\n";
+    let found = inventory(&sys, mdstat, "/dev/md1: LABEL=\"ts201-vol1\" TYPE=\"ext4\"\n");
+    assert_eq!(found.volumes[0].disks, ["sda"]);
+    assert_eq!(found.volumes[0].failed, ["sdb"]);
+    assert_eq!(found.disks[1].volume, Some(1));
+}
+
+#[test]
+fn two_volumes_with_one_name_are_not_told_apart() {
+    let sys = sys_block("twice", &[("sda", 2 * GIB, &["sda1"]), ("sdb", 2 * GIB, &["sdb1"])]);
+    let blkid = "/dev/sda1: LABEL=\"ts201-vol1\" TYPE=\"ext4\"\n\
+                 /dev/sdb1: LABEL=\"ts201-vol1\" TYPE=\"ext4\"\n";
+    let found = inventory(&sys, "", blkid);
+    let error = found.volume(1).unwrap_err();
+    assert_eq!(error.code, 3);
+    assert!(error.message.contains("two"), "{}", error.message);
+}
+
+#[test]
+fn members_of_an_array_that_cannot_start_are_an_incomplete_volume() {
+    let sys = sys_block("unstarted", &[("sda", 2 * GIB, &["sda1"]), ("sdb", 2 * GIB, &["sdb1"])]);
+    let export = |name: &str| format!("MD_LEVEL=raid0\nMD_DEVICES=2\nMD_NAME={name}\nMD_UUID=a\n");
+    let examined = [("sda".to_string(), export("ts201:ts201-vol1"))];
+    let mut found = inventory(&sys, "", "");
+    add_unassembled(&mut found, &examined);
+    let volume = found.volume(1).unwrap();
+    assert_eq!((volume.mode, volume.health), (Mode::Raid0, Health::Incomplete));
+    assert_eq!(volume.disks, ["sda"]);
+    assert_eq!(found.disks[0].volume, Some(1));
+    assert!(!found.disks[0].foreign);
+    // Nobody else's array, and no second entry beside a volume that is there.
+    assert!(found.disks[1].foreign);
+
+    let mut found = inventory(&sys, "", "/dev/sdb1: LABEL=\"ts201-vol1\" TYPE=\"ext4\"\n");
+    add_unassembled(&mut found, &examined);
+    assert_eq!(found.volumes.len(), 1);
+    assert!(found.disks[0].foreign);
+
+    let mut found = inventory(&sys, "", "");
+    add_unassembled(&mut found, &[("sda".to_string(), export("qnap:0"))]);
+    assert!(found.volumes.is_empty());
 }

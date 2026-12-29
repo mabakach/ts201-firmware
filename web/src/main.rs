@@ -25,6 +25,7 @@ fn describe(health: Health) -> String {
         Health::Clean => "clean".into(),
         Health::Degraded => "degraded".into(),
         Health::Resync(percent) => format!("resync {percent}%"),
+        Health::Incomplete => "incomplete".into(),
     }
 }
 
@@ -55,7 +56,12 @@ fn list() -> Result<(), Error> {
     for volume in &found.volumes {
         let mode = format!("{:?}", volume.mode).to_lowercase();
         let health = describe(volume.health);
-        let _ = writeln!(out, "vol{} {mode} {health} {}", volume.index, volume.disks.join(" "));
+        // The level of an array that never became a volume says nothing.
+        let mode = match volume.health {
+            Health::Incomplete => String::new(),
+            _ => mode + " ",
+        };
+        let _ = writeln!(out, "vol{} {mode}{health} {}", volume.index, volume.disks.join(" "));
     }
     for disk in &found.disks {
         let state = match disk.volume {

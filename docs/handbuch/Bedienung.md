@@ -22,7 +22,11 @@ Eine Weboberfläche gibt es noch nicht. Konfiguriert wird per SSH.
 
 Zeigt je Volume `clean`, `degraded` oder `resync N%` und je Platte den SMART-Zustand `passed`, `failed` oder `unknown`. Exit 1, wenn ein Volume nicht `clean` ist oder eine Platte `failed` meldet. Ausfälle in einem RAID 1 stehen zusätzlich im Systemprotokoll (`grep mdadm /var/log/messages`). Eine Benachrichtigung per E-Mail gibt es nicht; das Protokoll liegt im RAM und ist nach einem Neustart leer.
 
-Nicht erkannt wird ein RAID 0 oder eine einzelne Platte, die beim Start fehlt: das Volume erscheint dann gar nicht.
+`incomplete` bedeutet: Ein RAID dieses Systems hat kein Dateisystem (`create` wurde unterbrochen) oder kann nicht starten (RAID 0 mit fehlender Platte). Das Volume lässt sich nur noch mit `destroy` entfernen. Fehlt bei einem RAID 0 nur vorübergehend eine Platte, hilft es, sie wieder einzusetzen und neu zu starten.
+
+Nicht erkannt wird eine einzelne Platte, die beim Start fehlt: das Volume erscheint dann gar nicht.
+
+Tragen zwei Volumes denselben Namen, zum Beispiel weil eine ausgebaute Platte wieder eingesetzt wurde, verweigert `destroy` die Arbeit. Dann eine der Platten entfernen und neu starten.
 
 Exit-Code: 0 erledigt, 1 fehlgeschlagen, 2 ungültiger Aufruf, 3 Platte in Benutzung oder ungeeignet.
 

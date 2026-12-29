@@ -32,6 +32,9 @@ pub enum Health {
     Clean,
     Degraded,
     Resync(u8),
+    /// An array of ours without a file system: create was cut off, or a stripe
+    /// lost a disk. It can only be destroyed.
+    Incomplete,
 }
 
 #[derive(Debug)]
@@ -48,6 +51,8 @@ pub struct Volume {
     pub index: u8,
     pub mode: Mode,
     pub disks: Vec<String>,
+    /// Members that md has marked as failed; destroy erases them too.
+    pub failed: Vec<String>,
     pub health: Health,
 }
 
@@ -110,6 +115,7 @@ struct Array {
     name: String,
     mode: Mode,
     disks: Vec<String>,
+    failed: Vec<String>,
     health: Health,
 }
 
@@ -125,23 +131,36 @@ fn parse_mdstat(text: &str) -> Vec<Array> {
     for line in text.lines() {
         if !line.starts_with(' ') {
             let words: Vec<&str> = line.split_whitespace().collect();
-            current = words.len() > 4 && words[0].starts_with("md") && words[2] == "active";
+            current = words.len() > 3
+                && words[0].starts_with("md")
+                && matches!(words[2], "active" | "inactive");
             if !current {
                 continue;
             }
-            // "(read-only)" may stand before the level.
-            let Some(level) = words.iter().position(|w| w.starts_with("raid")) else {
-                current = false;
-                continue;
+            // "(read-only)" may stand before the level; inactive arrays have none.
+            let level = words.iter().position(|w| w.starts_with("raid"));
+            let members = &words[level.map_or(3, |l| l + 1)..];
+            let pick = |failed: bool| {
+                let mut disks: Vec<String> = members
+                    .iter()
+                    .filter(|w| w.contains('[') && w.ends_with("(F)") == failed)
+                    .map(|w| disk_of(w))
+                    .collect();
+                disks.sort();
+                disks
             };
-            let mut disks: Vec<String> = words[level + 1..]
-                .iter()
-                .filter(|w| !w.ends_with("(F)"))
-                .map(|w| disk_of(w))
-                .collect();
-            disks.sort();
-            let mode = if words[level] == "raid1" { Mode::Raid1 } else { Mode::Raid0 };
-            arrays.push(Array { name: words[0].into(), mode, disks, health: Health::Clean });
+            let mode = match level {
+                Some(l) if words[l] == "raid1" => Mode::Raid1,
+                _ => Mode::Raid0,
+            };
+            let health = if words[2] == "active" { Health::Clean } else { Health::Incomplete };
+            arrays.push(Array {
+                name: words[0].into(),
+                mode,
+                disks: pick(false),
+                failed: pick(true),
+                health,
+            });
         } else if current {
             let array = arrays.last_mut().expect("an array line came first");
             if let Some(rest) = ["recovery =", "resync ="]
@@ -197,6 +216,7 @@ pub fn inventory(sys_block: &Path, mdstat: &str, blkid: &str) -> Inventory {
                 index,
                 mode: array.mode,
                 disks: array.disks.clone(),
+                failed: array.failed.clone(),
                 health: array.health,
             });
         } else if is_disk(&disk_of(device)) && disk_of(device) != *device {
@@ -204,7 +224,24 @@ pub fn inventory(sys_block: &Path, mdstat: &str, blkid: &str) -> Inventory {
                 index,
                 mode: Mode::Single,
                 disks: vec![disk_of(device)],
+                failed: Vec::new(),
                 health: Health::Clean,
+            });
+        }
+    }
+    // Arrays md1 and md2 are only ever made by this system.
+    for index in VOLUMES {
+        let name = format!("md{index}");
+        let labelled = found.iter().any(|(device, label)| {
+            device == &name && label.as_deref().and_then(volume_of).is_some()
+        });
+        if let Some(array) = arrays.iter().find(|a| a.name == name && !labelled) {
+            volumes.push(Volume {
+                index,
+                mode: array.mode,
+                disks: array.disks.clone(),
+                failed: array.failed.clone(),
+                health: Health::Incomplete,
             });
         }
     }
@@ -222,7 +259,10 @@ pub fn inventory(sys_block: &Path, mdstat: &str, blkid: &str) -> Inventory {
         .map(|name| {
             let dir = sys_block.join(&name);
             let read = |file: &str| fs::read_to_string(dir.join(file)).unwrap_or_default();
-            let volume = volumes.iter().find(|v| v.disks.contains(&name)).map(|v| v.index);
+            let volume = volumes
+                .iter()
+                .find(|v| v.disks.contains(&name) || v.failed.contains(&name))
+                .map(|v| v.index);
             let partitioned = fs::read_dir(&dir).into_iter().flatten().any(|entry| {
                 entry.is_ok_and(|e| e.file_name().to_string_lossy().starts_with(&name))
             });
@@ -237,6 +277,39 @@ pub fn inventory(sys_block: &Path, mdstat: &str, blkid: &str) -> Inventory {
         })
         .collect();
     Inventory { disks, volumes }
+}
+
+/// Members of an array of ours that md could not start, as a stripe with a
+/// missing disk: /proc/mdstat does not show it. `examined` is (disk, output of
+/// `mdadm --examine --export` for its first partition).
+pub fn add_unassembled(found: &mut Inventory, examined: &[(String, String)]) {
+    let present: Vec<u8> = found.volumes.iter().map(|v| v.index).collect();
+    for (name, export) in examined {
+        let tag = |key: &str| export.lines().find_map(|line| line.strip_prefix(key));
+        let Some(array) = tag("MD_NAME=") else { continue };
+        let array = array.strip_prefix(&format!("{HOMEHOST}:")).unwrap_or(array);
+        let Some(index) = volume_of(array) else { continue };
+        if present.contains(&index) {
+            continue;
+        }
+        let Some(disk) = found.disks.iter_mut().find(|d| &d.name == name) else { continue };
+        if disk.volume.is_some() {
+            continue;
+        }
+        disk.volume = Some(index);
+        disk.foreign = false;
+        match found.volumes.iter_mut().find(|v| v.index == index) {
+            Some(volume) => volume.disks.push(name.clone()),
+            None => found.volumes.push(Volume {
+                index,
+                mode: if tag("MD_LEVEL=") == Some("raid1") { Mode::Raid1 } else { Mode::Raid0 },
+                disks: vec![name.clone()],
+                failed: Vec::new(),
+                health: Health::Incomplete,
+            }),
+        }
+    }
+    found.volumes.sort_by_key(|v| v.index);
 }
 
 pub fn check_count(mode: Mode, count: usize) -> Result<(), Error> {
@@ -267,7 +340,20 @@ fn run(program: &str, args: &[&str]) -> Result<String, Error> {
 pub fn list() -> Result<Inventory, Error> {
     let mdstat = fs::read_to_string("/proc/mdstat").map_err(|e| failed(e.to_string()))?;
     let blkid = run("blkid", &[])?;
-    Ok(inventory(Path::new("/sys/block"), &mdstat, &blkid))
+    let mut found = inventory(Path::new("/sys/block"), &mdstat, &blkid);
+    let examined: Vec<(String, String)> = found
+        .disks
+        .iter()
+        .filter(|d| d.foreign)
+        .filter_map(|d| Some((d.name.clone(), examine(&d.name)?)))
+        .collect();
+    add_unassembled(&mut found, &examined);
+    Ok(found)
+}
+
+/// What the first partition of a disk says about its array.
+fn examine(disk: &str) -> Option<String> {
+    run("mdadm", &["--examine", "--export", &format!("/dev/{disk}1")]).ok()
 }
 
 /// A disk that exists and that nothing uses (not mounted, not in an array).
@@ -336,9 +422,17 @@ fn partition(disk: &str, kind: &str) -> Result<String, Error> {
 /// Make the file system. The label comes last: a volume that was interrupted
 /// half way has none and is never mounted.
 fn format_volume(device: &str, index: u8) -> Result<(), Error> {
+    // An array can begin where an older one did: its file system, label and
+    // all, would be mounted if the power failed now.
+    wipe(device)?;
     run("mkfs.ext4", &["-q", "-F", device])?;
     run("e2label", &[device, &format!("{LABEL}{index}")])?;
     mount(device, index)
+}
+
+fn is_mounted(point: &str) -> Result<bool, Error> {
+    let mounts = fs::read_to_string("/proc/mounts").map_err(|e| failed(e.to_string()))?;
+    Ok(mounts.lines().any(|line| line.split(' ').nth(1) == Some(point)))
 }
 
 fn mount(device: &str, index: u8) -> Result<(), Error> {
@@ -392,18 +486,26 @@ pub fn create(mode: Mode, disks: &[String]) -> Result<(), Error> {
     format_volume(&array, index)
 }
 
-fn volume(found: &Inventory, index: u8) -> Result<&Volume, Error> {
-    found
-        .volumes
-        .iter()
-        .find(|v| v.index == index)
-        .ok_or_else(|| unsuitable(format!("vol{index}: no such volume")))
+impl Inventory {
+    /// The one volume with this number.
+    pub fn volume(&self, index: u8) -> Result<&Volume, Error> {
+        let mut named = self.volumes.iter().filter(|v| v.index == index);
+        let first = named
+            .next()
+            .ok_or_else(|| unsuitable(format!("vol{index}: no such volume")))?;
+        if named.next().is_some() {
+            return Err(unsuitable(format!(
+                "vol{index}: two volumes have this name, remove the disks of one"
+            )));
+        }
+        Ok(first)
+    }
 }
 
 /// Put a new disk into a degraded RAID 1.
 pub fn replace(index: u8, new_disk: &str) -> Result<(), Error> {
     let found = list()?;
-    let target = volume(&found, index)?;
+    let target = found.volume(index)?;
     if target.mode != Mode::Raid1 || target.health != Health::Degraded {
         return Err(unsuitable(format!("vol{index}: only a degraded raid1 takes a new disk")));
     }
@@ -419,19 +521,45 @@ pub fn replace(index: u8, new_disk: &str) -> Result<(), Error> {
 
 pub fn destroy(index: u8) -> Result<(), Error> {
     let found = list()?;
-    let target = volume(&found, index)?;
+    let target = found.volume(index)?;
     let point = format!("/data/vol{index}");
-    let mounts = fs::read_to_string("/proc/mounts").map_err(|e| failed(e.to_string()))?;
-    if mounts.lines().any(|line| line.split(' ').nth(1) == Some(&point)) {
+    if is_mounted(&point)? {
         run("umount", &[&point]).map_err(|e| unsuitable(e.message))?;
     }
-    if target.mode != Mode::Single {
-        run("mdadm", &["--stop", &format!("/dev/md{index}")])?;
+    let mut members = [target.disks.clone(), target.failed.clone()].concat();
+    if target.mode != Mode::Single || target.health == Health::Incomplete {
+        // A disk that dropped out earlier would bring the old volume back.
+        if let Some(uuid) = members.iter().find_map(|disk| array_of(disk)) {
+            let stale = found.disks.iter().filter(|d| !members.contains(&d.name));
+            let stale: Vec<String> = stale
+                .filter(|d| array_of(&d.name).as_ref() == Some(&uuid))
+                .map(|d| d.name.clone())
+                .collect();
+            members.extend(stale);
+        }
+        let array = format!("/dev/md{index}");
+        // Before it stops: no new array may find the old file system.
+        if target.health != Health::Incomplete {
+            wipe(&array)?;
+        }
+        // An array that could not start is not there to stop.
+        let mdstat = fs::read_to_string("/proc/mdstat").map_err(|e| failed(e.to_string()))?;
+        if mdstat.lines().any(|line| line.starts_with(&format!("md{index} :"))) {
+            run("mdadm", &["--stop", &array])?;
+        }
     }
-    for disk in &target.disks {
-        erase(disk)?;
+    for disk in &members {
+        // A failed member may be gone altogether.
+        if found.disks.iter().any(|d| &d.name == disk) {
+            erase(disk)?;
+        }
     }
     Ok(())
+}
+
+/// The array that the first partition of a disk says it belongs to.
+fn array_of(disk: &str) -> Option<String> {
+    examine(disk)?.lines().find_map(|line| line.strip_prefix("MD_UUID=")).map(String::from)
 }
 
 /// Volume and UUID of an `mdadm --examine --scan` line, if the array is ours.
@@ -453,6 +581,11 @@ pub fn mount_all() -> Result<(), Error> {
     }
     for (device, label) in parse_blkid(&run("blkid", &[])?) {
         let Some(index) = label.as_deref().and_then(volume_of) else { continue };
+        let point = format!("/data/vol{index}");
+        if is_mounted(&point)? {
+            eprintln!("vol{index}: /dev/{device} has the same name, not mounted");
+            continue;
+        }
         if let Err(error) = mount(&format!("/dev/{device}"), index) {
             eprintln!("vol{index}: {}", error.message);
         }
