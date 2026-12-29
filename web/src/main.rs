@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 use ts201_web::apply;
-use ts201_web::storage::{self, Error, Health, Mode};
+use ts201_web::storage::{self, Error, Health, Mode, Smart};
 
 const CONFIG: &str = "/config/ts201.conf";
 const PASSWORDS: &str = "/config/ksmbd/ksmbdpwd.db";
@@ -11,7 +11,7 @@ const PASSWORDS: &str = "/config/ksmbd/ksmbdpwd.db";
 const USAGE: &str = "usage: ts201-web --version
        ts201-web apply [--config <file>] [--root <dir>]
        ts201-web passwd <user>
-       ts201-web storage list|mount
+       ts201-web storage list|status|mount
        ts201-web storage create --mode raid1|raid0|single --erase <disk>...
        ts201-web storage replace --erase <volume> <disk>
        ts201-web storage destroy --erase <volume>";
@@ -20,17 +20,41 @@ fn wrong_call() -> Error {
     Error { code: 2, message: USAGE.into() }
 }
 
+fn describe(health: Health) -> String {
+    match health {
+        Health::Clean => "clean".into(),
+        Health::Degraded => "degraded".into(),
+        Health::Resync(percent) => format!("resync {percent}%"),
+    }
+}
+
+/// Health of the volumes and disks; fails if something needs attention.
+fn status() -> Result<(), Error> {
+    let found = storage::list()?;
+    let mut out = std::io::stdout().lock();
+    let mut problem = false;
+    for volume in &found.volumes {
+        problem |= volume.health != Health::Clean;
+        let _ = writeln!(out, "vol{} {}", volume.index, describe(volume.health));
+    }
+    for disk in &found.disks {
+        let health = storage::disk_health(&disk.name);
+        problem |= health == Smart::Failed;
+        let _ = writeln!(out, "{} {}", disk.name, format!("{health:?}").to_lowercase());
+    }
+    if problem {
+        return Err(failed("a volume or disk needs attention"));
+    }
+    Ok(())
+}
+
 fn list() -> Result<(), Error> {
     let found = storage::list()?;
     // Not println!: it panics when the reader of a pipe has stopped.
     let mut out = std::io::stdout().lock();
     for volume in &found.volumes {
         let mode = format!("{:?}", volume.mode).to_lowercase();
-        let health = match volume.health {
-            Health::Clean => "clean".into(),
-            Health::Degraded => "degraded".into(),
-            Health::Resync(percent) => format!("resync {percent}%"),
-        };
+        let health = describe(volume.health);
         let _ = writeln!(out, "vol{} {mode} {health} {}", volume.index, volume.disks.join(" "));
     }
     for disk in &found.disks {
@@ -63,6 +87,7 @@ fn storage_command(args: &[String]) -> Result<(), Error> {
     let index = |text: &str| text.parse::<u8>().map_err(|_| wrong_call());
     match command.as_str() {
         "list" if args.is_empty() => list(),
+        "status" if args.is_empty() => status(),
         "mount" if args.is_empty() => storage::mount_all(),
         "create" => match confirmed(args)?.as_slice() {
             [flag, mode, disks @ ..] if flag == "--mode" => {

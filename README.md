@@ -16,7 +16,7 @@ Verbindung zu QNAP.
 | Platten einrichten: RAID 1, RAID 0, einzeln; Platte ersetzen | in QEMU geprüft |
 | Dateifreigaben über SMB (`ksmbd`) mit Benutzern | in QEMU geprüft |
 | SSH, nur mit Schlüssel | in QEMU geprüft |
-| Überwachung der Platten | offen |
+| Überwachung der Platten (`storage status`, Systemprotokoll) | in QEMU geprüft |
 | Weboberfläche | offen |
 | Kernel für das TS-201 (Device Tree, RAM-Boot) | gebaut, am Gerät ungeprüft |
 | Ins Flash schreiben | offen |

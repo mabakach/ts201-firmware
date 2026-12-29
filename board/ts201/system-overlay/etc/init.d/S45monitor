@@ -1,0 +1,17 @@
+#!/bin/sh
+# Report failed disks of a RAID in the system log. See also
+# "ts201-web storage status". mdadm ends at once if there is no RAID, so
+# "ts201-web storage create" runs this again; a running monitor is kept.
+
+PIDFILE=/var/run/mdadm-monitor.pid
+
+case "$1" in
+    start)
+        start-stop-daemon -S -q -p "$PIDFILE" --exec /sbin/mdadm -- \
+            --monitor --scan --syslog --delay=60 --daemonise \
+            --pid-file="$PIDFILE" > /dev/null 2>&1
+        ;;
+    stop)
+        [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")"
+        ;;
+esac

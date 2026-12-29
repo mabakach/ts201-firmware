@@ -21,7 +21,7 @@ Stand 2026-12-29.
 | BusyBox | 1.37.0 | Grundwerkzeuge |
 | Dropbear | 2026.91 | SSH |
 | ksmbd-tools | 3.5.2 | SMB (Server im Kernel) |
-| mdadm | 4.3 | RAID |
+| mdadm | 4.3, mit eigenem Patch (Gerätenummern an `ioctl`) | RAID |
 | e2fsprogs | 1.47.3 | ext4 |
 | GPT fdisk (`sgdisk`) | 1.0.10 | Partitionen |
 | smartmontools | 7.5 | Plattenzustand |

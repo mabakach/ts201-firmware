@@ -24,7 +24,7 @@ Die Platten tragen nur Daten. Das System läuft auch ohne Platten.
 | `/run/ts201` | tmpfs | erzeugte Dateien der Dienste |
 | `/data/vol1`, `/data/vol2` | ext4 | Daten |
 
-Startreihenfolge: `S05storage` (Volumes), `S30persist` (Schlüssel), `S35apply` (Konfiguration), `S40network`, `S50dropbear`, `S60ksmbd`.
+Startreihenfolge: `S05storage` (Volumes), `S30persist` (Schlüssel), `S35apply` (Konfiguration), `S40network`, `S45monitor` (RAID-Überwachung), `S50dropbear`, `S60ksmbd`.
 
 ## Verzeichnisse im Repo
 

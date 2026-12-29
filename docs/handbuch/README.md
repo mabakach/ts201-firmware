@@ -23,7 +23,7 @@ Neue, inoffizielle Firmware für das NAS QNAP TS-201, gebaut mit Buildroot. Das 
 | Platten: RAID 1, RAID 0, einzeln, Platte ersetzen | in QEMU geprüft |
 | SMB-Freigaben mit Benutzern (`ksmbd`) | in QEMU geprüft |
 | SSH nur mit Schlüssel | in QEMU geprüft |
-| Überwachung der Platten, Messung des Speicherbedarfs | offen |
+| Überwachung der Platten, Speicherbedarf unter Last | in QEMU geprüft |
 | Weboberfläche | offen |
 | Kernel und Device Tree für das TS-201 | gebaut, am Gerät ungeprüft |
 | Flash sichern, ins Flash schreiben | offen, noch keine Skripte |

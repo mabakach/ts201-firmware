@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use ts201_web::storage::{check_count, inventory, our_array, Health, Mode};
+use ts201_web::storage::{check_count, inventory, our_array, smart_state, Health, Mode, Smart};
 
 const GIB: u64 = 1 << 30;
 
@@ -96,4 +96,18 @@ fn only_arrays_named_by_this_system_are_assembled() {
     assert_eq!(our_array(&format!("{} name=ts201:ts201-vol2", line("/dev/md/x"))), Some((2, uuid)));
     assert_eq!(our_array(&line("/dev/md/0")), None);
     assert_eq!(our_array(&line("/dev/md/nas:ts201-vol1")), None);
+}
+
+#[test]
+fn smart_state_from_smartctl_output() {
+    let ata = "=== START OF READ SMART DATA SECTION ===\n\
+               SMART overall-health self-assessment test result: PASSED\n";
+    assert_eq!(smart_state(ata), Smart::Passed);
+    let dying = "SMART overall-health self-assessment test result: FAILED!\n\
+                 Drive failure expected in less than 24 hours. SAVE ALL DATA.\n";
+    assert_eq!(smart_state(dying), Smart::Failed);
+    assert_eq!(smart_state("SMART Health Status: OK\n"), Smart::Passed);
+    assert_eq!(smart_state("SMART support is: Unavailable - device lacks SMART capability.\n"),
+               Smart::Unknown);
+    assert_eq!(smart_state(""), Smart::Unknown);
 }

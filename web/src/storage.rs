@@ -57,6 +57,35 @@ pub struct Inventory {
     pub volumes: Vec<Volume>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Smart {
+    Passed,
+    Failed,
+    Unknown,
+}
+
+/// The verdict in the output of `smartctl -H`.
+pub fn smart_state(output: &str) -> Smart {
+    let verdict = output.lines().find_map(|line| {
+        line.strip_prefix("SMART overall-health self-assessment test result:")
+            .or_else(|| line.strip_prefix("SMART Health Status:"))
+    });
+    match verdict.map(str::trim) {
+        Some("PASSED" | "OK") => Smart::Passed,
+        Some(_) => Smart::Failed,
+        None => Smart::Unknown,
+    }
+}
+
+/// Ask a disk about its own health.
+pub fn disk_health(disk: &str) -> Smart {
+    // The exit status of smartctl has warning bits, so only the text counts.
+    Command::new("smartctl")
+        .args(["-H", &format!("/dev/{disk}")])
+        .output()
+        .map_or(Smart::Unknown, |out| smart_state(&String::from_utf8_lossy(&out.stdout)))
+}
+
 /// `code` is the exit status of the command: 1 failed, 2 wrong call, 3 the
 /// disks do not allow it.
 #[derive(Debug)]
@@ -356,6 +385,10 @@ pub fn create(mode: Mode, disks: &[String]) -> Result<(), Error> {
     args.extend_from_slice(level);
     args.extend([homehost.as_str(), name.as_str(), first.as_str(), second.as_str()]);
     run("mdadm", &args)?;
+    if mode == Mode::Raid1 {
+        // A monitor that found no array at boot has ended.
+        let _ = run("/etc/init.d/S45monitor", &["start"]);
+    }
     format_volume(&array, index)
 }
 

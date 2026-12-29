@@ -1,0 +1,57 @@
+md ioctls: pass the device number as unsigned long
+
+makedev() gives a 64-bit dev_t. As a variadic argument of ioctl() on a 32-bit
+big-endian system the kernel then receives the wrong half, and "mdadm --fail"
+and "--remove" fail with "No such device".
+
+--- a/Grow.c	2026-12-29 14:06:47.593683039 +0000
++++ b/Grow.c	2026-12-29 14:06:47.594466996 +0000
+@@ -2964,7 +2964,7 @@
+ 				/* keep this */
+ 				continue;
+ 			ioctl(fd, HOT_REMOVE_DISK,
+-			      makedev(disk.major, disk.minor));
++			      (unsigned long)makedev(disk.major, disk.minor));
+ 		}
+ 		/* Now fail anything left */
+ 		md_get_array_info(fd, &array);
+@@ -2982,7 +2982,7 @@
+ 				/* keep this */
+ 				continue;
+ 			ioctl(fd, SET_DISK_FAULTY,
+-			      makedev(disk.major, disk.minor));
++			      (unsigned long)makedev(disk.major, disk.minor));
+ 			hot_remove_disk(fd, makedev(disk.major, disk.minor), 1);
+ 		}
+ 	}
+--- a/Manage.c	2026-12-29 14:06:47.593734664 +0000
++++ b/Manage.c	2026-12-29 14:06:47.595551494 +0000
+@@ -1666,7 +1666,7 @@
+ 		case 'I': /* incremental fail */
+ 			if ((sysfd >= 0 && write(sysfd, "faulty", 6) != 6) ||
+ 			    (sysfd < 0 && ioctl(fd, SET_DISK_FAULTY,
+-						rdev))) {
++						(unsigned long)rdev))) {
+ 				if (errno == EBUSY)
+ 					busy = 1;
+ 				pr_err("set device faulty failed for %s:  %s\n",
+--- a/util.c	2026-12-29 14:06:47.593798705 +0000
++++ b/util.c	2026-12-29 14:06:47.596195494 +0000
+@@ -1854,7 +1854,7 @@
+ 	if (st->ss->external)
+ 		rv = sysfs_set_str(sra, info, "slot", STR_COMMON_NONE);
+ 	else
+-		rv = ioctl(mdfd, HOT_REMOVE_DISK, makedev(info->disk.major,
++		rv = ioctl(mdfd, HOT_REMOVE_DISK, (unsigned long)makedev(info->disk.major,
+ 							  info->disk.minor));
+ 	return rv;
+ }
+@@ -1869,7 +1869,7 @@
+ 	 * In this case, it can be helpful to wait a little while,
+ 	 * up to 5 seconds if 'force' is set, or 50 msec if not.
+ 	 */
+-	while ((ret = ioctl(mdfd, HOT_REMOVE_DISK, dev)) == -1 &&
++	while ((ret = ioctl(mdfd, HOT_REMOVE_DISK, (unsigned long)dev)) == -1 &&
+ 	       errno == EBUSY &&
+ 	       cnt-- > 0)
+ 		sleep_for(0, MSEC_TO_NSEC(10), true);

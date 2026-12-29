@@ -20,6 +20,7 @@ Bricht beim ersten fehlgeschlagenen Schritt ab.
 | `tests/qemu_persist.py` | SSH-Host-Schlüssel und Anmeldeschlüssel bleiben |
 | `tests/qemu_disks.py` | RAID 1/0 und Einzelplatten, Ausfall und Ersatz, fremde Platten unverändert |
 | `tests/qemu_services.py` | SMB-Rechte, Passwörter, fehlende Volumes, fehlerhafte Konfiguration |
+| `tests/qemu_health.py` | SMART-Zustand, Plattenausfall im Protokoll, Speicher bei 200 MiB über SMB |
 
 ## Einzeln
 
@@ -35,7 +36,8 @@ Ein einzelner Systemtest: `./build.sh run python3 /src/tests/qemu_disks.py`
 
 - Kein QEMU-Board startet den Kernel auf einem 603e. Die Systemtests nutzen eine CPU 750; der Kernel auf dem 603e ist erst am Gerät prüfbar.
 - QEMU bildet weder Flash, SATA-Chip, Netzwerkchip, Uhr noch den Mikrocontroller des TS-201 nach.
-- Der Speicherbedarf bei 128 MB unter Last ist noch nicht gemessen.
+- Der Speicherbedarf ist nur in QEMU gemessen (CPU 750, anderer Netz- und Plattenchip).
+- Grosse Schreibvorgänge lassen das System in QEMU für 10 Sekunden und mehr nicht antworten; ein SMB-Client mit 20 Sekunden Geduld bricht dann gelegentlich ab. Der Speichertest wartet darum länger. Ob das am Gerät auch passiert, ist offen.
 
 ## Von Hand in QEMU ausprobieren
 

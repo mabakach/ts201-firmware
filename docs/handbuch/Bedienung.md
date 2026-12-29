@@ -16,6 +16,14 @@ Eine Weboberfläche gibt es noch nicht. Konfiguriert wird per SSH.
 - Beim Start werden nur selbst angelegte Volumes eingehängt. Platten mit fremden Daten erscheinen als `foreign` und bleiben unberührt.
 - `replace` braucht ein `degraded` RAID 1 und eine mindestens gleich grosse Platte.
 
+## Zustand prüfen
+
+    ts201-web storage status
+
+Zeigt je Volume `clean`, `degraded` oder `resync N%` und je Platte den SMART-Zustand `passed`, `failed` oder `unknown`. Exit 1, wenn ein Volume nicht `clean` ist oder eine Platte `failed` meldet. Ausfälle in einem RAID 1 stehen zusätzlich im Systemprotokoll (`grep mdadm /var/log/messages`). Eine Benachrichtigung per E-Mail gibt es nicht; das Protokoll liegt im RAM und ist nach einem Neustart leer.
+
+Nicht erkannt wird ein RAID 0 oder eine einzelne Platte, die beim Start fehlt: das Volume erscheint dann gar nicht.
+
 Exit-Code: 0 erledigt, 1 fehlgeschlagen, 2 ungültiger Aufruf, 3 Platte in Benutzung oder ungeeignet.
 
 ## Benutzer und Freigaben

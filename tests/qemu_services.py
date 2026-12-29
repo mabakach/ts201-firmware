@@ -27,11 +27,14 @@ rw = anna
 """
 
 
-def smb(share: str, user: str, password: str, command: str) -> str:
+def smb(share: str, user: str, password: str, command: str,
+        patience: int = 20) -> str:
+    """patience: seconds the client waits for one answer."""
     done = subprocess.run(
-        ["smbclient", f"//127.0.0.1/{share}", "-p", str(SMB_PORT),
+        ["smbclient", f"//127.0.0.1/{share}", "-p", str(SMB_PORT), "-t", str(patience),
          "-U", f"{user}%{password}", "-c", command],
-        cwd="/tmp", capture_output=True, text=True, timeout=120)
+        cwd="/tmp", capture_output=True, text=True,
+        timeout=120 + patience)
     return f"rc={done.returncode} {done.stdout}{done.stderr}".strip()
 
 
