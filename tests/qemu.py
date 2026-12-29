@@ -2,12 +2,14 @@
 import re
 import shutil
 import subprocess
+import time
 
 import pexpect
 
 IMAGES = "/output/images"
 PROMPT = "__TS201__# "
 TIMEOUT = 300
+STALL = 20  # seconds of silence before the console is nudged
 SSH_PORT = 2222
 
 
@@ -66,13 +68,30 @@ class Guest:
         self.log.seek(0)
         return "--- console ---\n" + self.log.read()[-4000:]
 
+    def expect(self, pattern: str) -> None:
+        """console.expect for output that may stall.
+
+        The serial port of this QEMU machine sometimes stops sending until it
+        receives a byte. A space does that; the shell ignores it in front of the
+        next command.
+        """
+        deadline = time.monotonic() + TIMEOUT
+        while True:
+            try:
+                self.console.expect(pattern, timeout=STALL)
+                return
+            except pexpect.TIMEOUT:
+                if time.monotonic() >= deadline:
+                    raise
+                self.console.send(" ")
+
     def run(self, cmd: str) -> tuple[int, str]:
         """Run cmd in the guest and return (exit status, output)."""
         self.console.sendline(f"{cmd}; echo __RC=$?__")
-        self.console.expect(r"__RC=(\d+)__")
+        self.expect(r"__RC=(\d+)__")
         status = int(self.console.match.group(1))
         output = self.console.before.replace("\r", "").strip()
-        self.console.expect_exact(PROMPT)
+        self.expect(re.escape(PROMPT))
         return status, output
 
     def ssh(self, *options: str, command: str) -> subprocess.CompletedProcess:

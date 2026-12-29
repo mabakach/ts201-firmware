@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Guest.run against a fake console whose output stalls until it gets input."""
+import sys
+
+import pexpect
+
+import qemu
+
+# Like the emulated serial port: the output stops in the middle and only goes on
+# once a byte arrives. The next command line is echoed back to show what the
+# shell would have received.
+FAKE = r"""
+import os, sys, tty
+tty.setraw(0)
+def line():
+    data = b""
+    while not data.endswith(b"\r") and not data.endswith(b"\n"):
+        data += os.read(0, 1)
+    return data[:-1].decode()
+def send(text):
+    os.write(1, text.encode())
+line()
+send("v")
+os.read(0, 1)
+send("ol1 clean\n__RC=0__\n" + qemu_prompt)
+second = line()
+send("[" + second.lstrip() + "]\n__RC=0__\n" + qemu_prompt)
+os.read(0, 1)
+"""
+
+
+def main() -> int:
+    checks = qemu.Checks()
+    qemu.STALL = 1
+    guest = qemu.Guest.__new__(qemu.Guest)
+    script = f"qemu_prompt = {qemu.PROMPT!r}\n{FAKE}"
+    guest.console = pexpect.spawn(sys.executable, ["-c", script],
+                                  encoding="utf-8", timeout=5)
+    try:
+        status, output = guest.run("list")
+        checks.check("stalled output arrives", (status, output) == (0, "vol1 clean"),
+                     output)
+        status, output = guest.run("probe")
+        checks.check("the next command is intact",
+                     output == "[probe; echo __RC=$?__]", output)
+    except (pexpect.TIMEOUT, pexpect.EOF) as error:
+        checks.check("stalled console recovers", False, type(error).__name__)
+    guest.console.terminate(force=True)
+    return checks.result()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
