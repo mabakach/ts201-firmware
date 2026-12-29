@@ -25,6 +25,9 @@ os.read(0, 1)
 send("ol1 clean\n__RC=0__\n" + qemu_prompt)
 second = line()
 send("[" + second.lstrip() + "]\n__RC=0__\n" + qemu_prompt)
+# Stalls once more while it shuts down, then exits.
+line()
+send("Stopping network: O")
 os.read(0, 1)
 """
 
@@ -43,6 +46,8 @@ def main() -> int:
         status, output = guest.run("probe")
         checks.check("the next command is intact",
                      output == "[probe; echo __RC=$?__]", output)
+        guest.shutdown()
+        checks.check("a stall during the shutdown is overcome", True)
     except (pexpect.TIMEOUT, pexpect.EOF) as error:
         checks.check("stalled console recovers", False, type(error).__name__)
     guest.console.terminate(force=True)

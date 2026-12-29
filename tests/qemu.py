@@ -111,7 +111,7 @@ class Guest:
     def shutdown(self) -> None:
         """Flush the disks and end the guest (-no-reboot makes QEMU exit)."""
         self.console.sendline("reboot")
-        self.console.expect(pexpect.EOF)
+        self.expect(pexpect.EOF)
 
 
 class Checks:
