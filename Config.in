@@ -1,0 +1,1 @@
+source "$BR2_EXTERNAL_TS201_PATH/package/ts201-web/Config.in"

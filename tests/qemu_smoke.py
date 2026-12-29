@@ -33,6 +33,7 @@ CHECKS: list[tuple[str, str]] = [
     ("lighttpd -v", r"lighttpd/1\.4.*ssl"),
     ("command -v dropbear", r"dropbear$"),
     ("smartctl --version", r"smartctl \d"),
+    ("ts201-web --version", r"^ts201-web 0\.1\.0$"),
 ]
 
 console: pexpect.spawn

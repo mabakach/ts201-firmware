@@ -1,0 +1,6 @@
+config BR2_PACKAGE_TS201_WEB
+	bool "ts201-web"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC
+	help
+	  Web interface of the TS-201 firmware.
