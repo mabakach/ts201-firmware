@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use ts201_web::config::default_address;
 use ts201_web::http::{Request, Response};
 use ts201_web::ui::{handle_at, html, State, System};
 
@@ -14,6 +15,11 @@ impl System for Fake {
     fn hash(&self, password: &str, salt: &str) -> Result<String, String> {
         self.0.lock().unwrap().push("hash".into());
         Ok(format!("$6${salt}$of:{password}"))
+    }
+
+    fn apply(&self) -> Result<Vec<String>, Vec<String>> {
+        self.0.lock().unwrap().push("apply".into());
+        Ok(vec![])
     }
 }
 
@@ -178,4 +184,119 @@ fn an_idle_session_ends() {
     assert_eq!(browser.get("/").status, 200, "activity keeps it");
     browser.now += Duration::from_secs(31 * 60);
     assert_eq!(location(&browser.get("/")), (303, "/login"));
+}
+
+impl Browser {
+    /// Logged in, with nothing recorded yet.
+    fn logged_in(name: &str, config: &str) -> Browser {
+        let mut browser = Browser::new(name, config);
+        browser.set_up();
+        browser.calls.0.lock().unwrap().clear();
+        browser.get("/network");
+        browser
+    }
+
+    fn file(&self, name: &str) -> Option<String> {
+        fs::read_to_string(self.root.join("config").join(name)).ok()
+    }
+
+    fn applied(&self) -> usize {
+        self.calls.0.lock().unwrap().iter().filter(|c| *c == "apply").count()
+    }
+
+    fn network(&mut self, mode: &str, address: &str, hostname: &str) -> Response {
+        self.post("/network", &[("hostname", hostname), ("mode", mode), ("address", address),
+                                ("gateway", "10.0.0.1"), ("dns", "")])
+    }
+}
+
+const OLD: &str = "# by hand\nhostname = box\n[ssh]\nenabled = no\n";
+
+#[test]
+fn the_network_page_shows_the_current_values() {
+    let mut browser = Browser::logged_in("shows", "");
+    let body = browser.get("/network").body;
+    let fallback = default_address();
+    for part in ["value=\"ts201\"".to_string(), "value=\"dhcp\" selected".into(),
+                 format!("value=\"{}/{}\"", fallback.address, fallback.prefix),
+                 "Rückfall".into()] {
+        assert!(body.contains(&part), "{part} in {body}");
+    }
+}
+
+#[test]
+fn a_wrong_value_changes_nothing() {
+    let mut browser = Browser::logged_in("wrong", OLD);
+    for (address, hostname) in [("10.0.0.300/8", "box"), ("10.0.0.2/8", "a b"),
+                                ("10.0.0.2/8", "box\n[user x]")] {
+        let response = browser.network("static", address, hostname);
+        assert!(response.body.contains("role=\"alert\""), "{}", response.body);
+    }
+    assert_eq!(browser.file("ts201.conf").as_deref(), Some(OLD));
+    assert_eq!(browser.file("ts201.conf.previous"), None);
+    assert_eq!(browser.applied(), 0);
+}
+
+#[test]
+fn an_unconfirmed_change_is_taken_back() {
+    let mut browser = Browser::logged_in("revert", OLD);
+    assert_eq!(browser.network("static", "10.0.0.2/8", "box").status, 200);
+    assert!(browser.file("ts201.conf").unwrap().contains("address = 10.0.0.2/8"));
+    assert!(browser.file("ts201.conf").unwrap().contains("enabled = no"), "the rest stays");
+    assert_eq!(browser.file("ts201.conf.previous").as_deref(), Some(OLD));
+    assert_eq!(browser.applied(), 1);
+    assert!(browser.get("/").body.contains("/network/confirm"));
+
+    browser.state.tick(browser.now + Duration::from_secs(89));
+    assert_eq!(browser.applied(), 1);
+    browser.state.tick(browser.now + Duration::from_secs(90));
+    assert_eq!(browser.file("ts201.conf").as_deref(), Some(OLD));
+    assert_eq!(browser.file("ts201.conf.previous"), None);
+    assert_eq!(browser.applied(), 2);
+}
+
+#[test]
+fn a_confirmed_change_stays() {
+    let mut browser = Browser::logged_in("confirm", OLD);
+    browser.network("static", "10.0.0.2/8", "box");
+    browser.get("/network");
+    assert_eq!(location(&browser.post("/network/confirm", &[])), (303, "/network"));
+    assert_eq!(browser.file("ts201.conf.previous"), None);
+    assert_eq!(browser.file("ts201.conf.good"), browser.file("ts201.conf"));
+    browser.state.tick(browser.now + Duration::from_secs(200));
+    assert!(browser.file("ts201.conf").unwrap().contains("10.0.0.2"));
+}
+
+#[test]
+fn a_second_change_keeps_the_oldest_file() {
+    let mut browser = Browser::logged_in("second", OLD);
+    browser.network("static", "10.0.0.2/8", "box");
+    browser.get("/network");
+    browser.now += Duration::from_secs(60);
+    browser.network("static", "10.0.0.3/8", "box");
+    assert_eq!(browser.file("ts201.conf.previous").as_deref(), Some(OLD));
+    // The time runs from the last change.
+    browser.state.tick(browser.now + Duration::from_secs(89));
+    assert!(browser.file("ts201.conf").unwrap().contains("10.0.0.3"));
+}
+
+#[test]
+fn a_new_name_needs_no_confirmation() {
+    let mut browser = Browser::logged_in("name", OLD);
+    browser.post("/network", &[("hostname", "neu"), ("mode", "dhcp"), ("address", ""),
+                               ("gateway", ""), ("dns", "")]);
+    assert!(browser.file("ts201.conf").unwrap().contains("hostname = neu"));
+    assert_eq!(browser.file("ts201.conf.previous"), None);
+    assert_eq!(browser.file("ts201.conf.good"), browser.file("ts201.conf"));
+    assert_eq!(browser.applied(), 1);
+}
+
+#[test]
+fn a_change_still_open_when_the_service_starts_is_taken_back() {
+    let mut browser = Browser::logged_in("restart", OLD);
+    browser.network("static", "10.0.0.2/8", "box");
+    let file = browser.root.join("config/ts201.conf");
+    let mut state = State::new(file, browser.root.clone(), Box::new(browser.calls.clone()));
+    state.tick(Instant::now() + Duration::from_secs(91));
+    assert_eq!(browser.file("ts201.conf").as_deref(), Some(OLD));
 }

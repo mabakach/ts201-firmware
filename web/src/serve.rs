@@ -5,7 +5,7 @@ use std::os::unix::fs::{chown, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::http::{self, Response};
 use crate::ui::{self, State};
@@ -35,6 +35,11 @@ pub fn serve(socket: &Path, state: State) -> Result<(), String> {
     std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o660)).map_err(text)?;
     chown(socket, None, Some(WWW_DATA)).map_err(text)?;
     let state = Arc::new(Mutex::new(state));
+    let ticking = Arc::clone(&state);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(1));
+        ticking.lock().unwrap_or_else(PoisonError::into_inner).tick(Instant::now());
+    });
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let state = Arc::clone(&state);

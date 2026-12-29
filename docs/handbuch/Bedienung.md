@@ -72,6 +72,10 @@ Das Gerät meldet sich per mDNS als `<hostname>.local`, ab Werk `ts201.local`, a
 
 Passwort vergessen: per SSH anmelden und `rm /config/web/password` ausführen. Der nächste Besuch richtet ein neues ein.
 
+### Netzwerk ändern
+
+Unter „Netzwerk“ lassen sich Name, DHCP oder feste Adresse, Gateway und DNS ändern. Eine neue Adresse gilt erst, wenn sie innert 90 Sekunden in der Oberfläche unter der neuen Adresse bestätigt wird (dort neu anmelden). Sonst, auch nach einem Neustart, gilt wieder die vorige. Eine reine Namensänderung gilt sofort.
+
 ## Benutzer und Freigaben
 
 `/config/ts201.conf` bearbeiten:

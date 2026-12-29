@@ -8,11 +8,14 @@ use crate::http::{Request, Response};
 
 mod auth;
 pub mod html;
+mod network;
 
 /// Everything the pages do to the device; tests use a fake.
 pub trait System: Send {
     /// The SHA-512 crypt of the password with this salt.
     fn hash(&self, password: &str, salt: &str) -> Result<String, String>;
+    /// Make the running system follow the configuration file.
+    fn apply(&self) -> Result<Vec<String>, Vec<String>>;
 }
 
 pub struct State {
@@ -20,11 +23,35 @@ pub struct State {
     root: PathBuf,
     system: Box<dyn System>,
     sessions: auth::Sessions,
+    /// When an unconfirmed network change is taken back.
+    revert_at: Option<Instant>,
 }
 
 impl State {
     pub fn new(config: PathBuf, root: PathBuf, system: Box<dyn System>) -> State {
-        State { config, root, system, sessions: auth::Sessions::new() }
+        let mut state =
+            State { config, root, system, sessions: auth::Sessions::new(), revert_at: None };
+        if network::pending(&state) {
+            state.revert_at = Some(Instant::now() + network::CONFIRM);
+        }
+        state
+    }
+
+    /// What has to happen when its time comes; called every second.
+    pub fn tick(&mut self, now: Instant) {
+        network::tick(self, now);
+    }
+
+    fn write(&self, text: &str) -> Result<(), String> {
+        apply::replace_file(&self.config, 0o644, text)
+    }
+
+    /// Keep the file as the one to boot with if a later one is faulty.
+    fn remember(&self) -> Result<(), String> {
+        let text = std::fs::read_to_string(&self.config).map_err(|e| e.to_string())?;
+        let mut name = self.config.clone().into_os_string();
+        name.push(".good");
+        apply::replace_file(std::path::Path::new(&name), 0o644, &text)
     }
 }
 
@@ -37,7 +64,11 @@ fn redirect(target: &str) -> Response {
 }
 
 fn start(state: &State, csrf: &str) -> Response {
-    let logout = html::form("/logout", csrf, "<p><button>Abmelden</button></p>");
+    let logout = format!(
+        "{}<ul><li><a href=\"/network\">Netzwerk</a></li></ul>\n{}",
+        network::notice(state, csrf),
+        html::form("/logout", csrf, "<p><button>Abmelden</button></p>")
+    );
     match apply::load(&state.config) {
         Ok(config) => page(200, &config.hostname, &format!("<p>QNAP TS-201</p>\n{logout}")),
         Err(errors) => {
@@ -77,6 +108,9 @@ pub fn handle_at(state: &mut State, request: &Request, now: Instant) -> Response
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/") => start(state, &csrf),
         ("POST", "/logout") => auth::logout(state, request),
+        ("GET", "/network") => network::show(state, &csrf),
+        ("POST", "/network") => network::submit(state, request, &csrf, now),
+        ("POST", "/network/confirm") => network::confirm(state),
         _ => page(404, "Nicht gefunden", "<p><a href=\"/\">Zur Startseite</a></p>"),
     }
 }

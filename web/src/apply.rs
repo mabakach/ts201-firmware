@@ -296,8 +296,10 @@ pub fn apply_live(config_path: &Path) -> Result<Vec<String>, Vec<String>> {
     run("/etc/init.d/S50dropbear", &["restart"], &mut warnings);
     run("/etc/init.d/S60ksmbd", &["restart"], &mut warnings);
     if new_network {
-        // In its own session: it must finish even if this one is cut off.
-        let script = "ifdown -a; mv /run/ts201/interfaces.new /run/ts201/interfaces; ifup -a";
+        // In the background and in its own session: the caller may be cut off by
+        // the change, and the web interface must still answer before it happens.
+        let script = "{ sleep 2; ifdown -a; mv /run/ts201/interfaces.new /run/ts201/interfaces; \
+                      ifup -a; } </dev/null >/dev/null 2>&1 &";
         run("setsid", &["sh", "-c", script], &mut warnings);
     }
     Ok(warnings)

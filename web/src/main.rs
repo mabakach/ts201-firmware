@@ -195,6 +195,10 @@ const SOCKET: &str = "/run/ts201/web.sock";
 /// The device the web interface runs on.
 struct Device;
 impl ui::System for Device {
+    fn apply(&self) -> Result<Vec<String>, Vec<String>> {
+        apply::apply_live(Path::new(CONFIG))
+    }
+
     fn hash(&self, password: &str, salt: &str) -> Result<String, String> {
         // On standard input (-P 0): an argument would show up in ps.
         let mut child = Command::new("mkpasswd")

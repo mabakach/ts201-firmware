@@ -4,6 +4,9 @@
 
 case "$1" in
     start)
+        # A network change of the web interface that was never confirmed.
+        [ ! -f /config/ts201.conf.previous ] ||
+            mv /config/ts201.conf.previous /config/ts201.conf
         ts201-web apply --root / ||
             ts201-web apply --root / --config /config/ts201.conf.good ||
             ts201-web apply --root / --config /dev/null

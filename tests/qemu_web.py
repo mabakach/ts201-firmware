@@ -92,6 +92,51 @@ def login(checks: Checks, browser: Browser, password: str, expected: int) -> Non
     checks.check(f"login with {password!r} -> {expected}", status == expected, (status, body))
 
 
+STATIC = {"hostname": "ts201", "mode": "static", "address": "10.0.2.15/24",
+          "gateway": "10.0.2.2", "dns": "10.0.2.3"}
+AWAY = {**STATIC, "address": "10.9.9.9/24", "gateway": "10.9.9.1"}
+
+
+def change(checks: Checks, browser: Browser, values: dict) -> None:
+    browser.open("/network")
+    status, _, body = browser.open("/network", values)
+    checks.check(f"address {values['address']} is taken", status == 200
+                 and "/network/confirm" in body, (status, body))
+
+
+def reachable(browser: Browser, patience: int) -> int:
+    """The status of the network page, once it answers again."""
+    deadline = time.monotonic() + patience
+    while True:
+        status = fetch(f"https://127.0.0.1:{HTTPS}/login")[0]
+        if status or time.monotonic() > deadline:
+            return status
+        time.sleep(5)
+
+
+def network_checks(checks: Checks, guest: Guest) -> None:
+    browser = Browser()
+    login(checks, browser, PASSWORD, 303)
+    change(checks, browser, STATIC)
+    time.sleep(8)
+    browser.open("/network")
+    status, target, _ = browser.open("/network/confirm", {})
+    checks.check("the fixed address is confirmed", (status, target) == (303, "/network"),
+                 (status, target))
+    checks.expect(guest, "grep -c 'iface eth0 inet static' /run/ts201/interfaces", r"^1$")
+    checks.expect(guest, "ls /config/ts201.conf*", r"ts201\.conf\.good")
+
+    change(checks, browser, AWAY)
+    time.sleep(10)
+    checks.expect(guest, "ip -4 addr show eth0", r"inet 10\.9\.9\.9/24")
+    checks.check("without confirmation it is reachable again", reachable(browser, 150) != 0)
+    checks.expect(guest, "ip -4 addr show eth0", r"inet 10\.0\.2\.15/24")
+    checks.expect(guest, "ls /config/ts201.conf* | grep -c previous", r"^0$")
+
+    change(checks, browser, AWAY)
+    time.sleep(10)
+
+
 def certificate() -> str:
     try:
         return ssl.get_server_certificate(("127.0.0.1", HTTPS), timeout=60)
@@ -118,12 +163,15 @@ def main() -> int:
             checks.expect(guest, "ps | grep '[l]ighttpd -f'", r"^ *\d+ www-data ")
             checks.expect(guest, "ls -ld /config/tls/key.pem", r"^-rw------- ")
             login_checks(checks, guest)
+            network_checks(checks, guest)
             guest.shutdown()
         with Guest(disks, snapshot=False, forward=FORWARD) as guest:
             second = certificate()
             checks.check("the certificate is kept", first == second and "BEGIN" in first,
                          second[:80])
             login(checks, Browser(), PASSWORD, 303)
+            checks.expect(guest, "ip -4 addr show eth0", r"inet 10\.0\.2\.15/24")
+            checks.expect(guest, "ls /config/ts201.conf* | grep -c previous", r"^0$")
     except (pexpect.TIMEOUT, pexpect.EOF) as error:
         checks.check("guest answers", False, type(error).__name__)
     return checks.result()
