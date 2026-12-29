@@ -1,6 +1,6 @@
 # Design: Neue Firmware für das QNAP TS-201
 
-Stand: 2026-12-29. Status: Entwurf, wartet auf Freigabe.
+Stand: 2026-12-29. Status: freigegeben.
 
 ## Absicht
 
@@ -109,7 +109,9 @@ Platten-Standby.
 
 Versionsnummern, Partitionsgrössen, Web-Framework, Seitenaufbau.
 
-## Offene Frage an den Besitzer
+## Daten auf den Platten
 
-- Liegen auf den Platten im Gerät Daten, die erhalten bleiben müssen? Falls ja,
-  braucht es vor Etappe 6 eine Sicherung oder einen Weg zur Übernahme.
+Auf den Platten liegen Daten. Der Besitzer sichert vor dem ersten Versuch am
+Gerät selbst, was bleiben soll. Eine Datenübernahme ist nicht Teil der Firmware;
+die Platten dürfen bei der Einrichtung neu formatiert werden, nach ausdrücklicher
+Bestätigung.
