@@ -144,6 +144,17 @@ Voraussetzungen: Task 4 erfolgreich, Task 5 Schritte 1 bis 4, Tasks 0 bis 3 des 
 
 - [ ] **Step 1: Test schreiben** (`test_ts201_flash.py`): Kernel höchstens `0x200000`, SquashFS höchstens `0xc00000`, bei Verstoss `FAIL` mit beiden Zahlen; Kernel-Konfiguration hat `CONFIG_CMDLINE_FORCE=y` und die Zeile `console=ttyS0,115200 root=/dev/mtdblock1 rootfstype=squashfs ro`; im Device Tree sind nur `Kernel`, `System`, `Vendor`, `U-Boot` und `U-Boot Config` `read-only`. Erwartet `FAIL`.
 - [ ] **Step 2: `ts201_defconfig` anlegen** (Dienste wie in QEMU, `BR2_TARGET_ROOTFS_SQUASHFS`, ohne initramfs; `MTD_BLOCK`, `SQUASHFS`, `JFFS2_FS` fest, `SMB_SERVER` als Modul; `CC_OPTIMIZE_FOR_SIZE`, `SLUB_TINY`). Test grün machen. Passt der Kernel nicht in 2 MB: anhalten und dem Besitzer Optionen vorlegen (`bootcmd` ändern oder Zwischenlader).
+  Probe-Build vom 29.12.2026 (Kernel 6.18.71, `cuImage.ts201` ohne initramfs, Grenze 2097152 Byte). Ergebnis:
+
+  | Schnitt | Byte | Reserve |
+  |---|---|---|
+  | alles fest eingebaut | 2504270 | passt nicht |
+  | SCSI, ATA, SATA_SIL, MD, RAID, EXT4, R8169 als Module | 2137890 | passt nicht |
+  | zusätzlich ohne KALLSYMS, DEBUG_KERNEL, ELF_CORE, PROFILING, AIO, ADVISE_SYSCALLS, VT, INPUT | 1842914 | 254238 |
+  | wie oben, IPv6 als Modul | 1732064 | 365088 |
+  | alles fest, ohne die genannten Funktionen und ohne IPv6 | 2067656 | 29496 |
+
+  Gewählt wird der dritte Schnitt. Die Module liegen im SquashFS und werden beim Start vor `S05storage` und dem Netzwerk geladen. `bootcmd` bleibt unverändert.
 - [ ] **Step 3: Wiederherstellung schreiben:** exakte U-Boot-Befehle, um jede gesicherte Partition per `loadb` zurückzuschreiben, mit Adressen und Sektoren aus `flinfo`. Vor jedem Schreiben `crc32` im RAM gleich der Summe auf dem Mac.
 - [ ] **Step 4: `bootcmd` prüfen.** Startet es ein uImage ab `0xff000000`, bleibt die Umgebung unverändert; sonst die Änderung dem Besitzer vorlegen. Lädt es zusätzlich ein Ramdisk aus dem Flash, das vor dem Schreiben klären.
 - [ ] **Step 5: Bestätigung einholen,** dann schreiben, je Abbild: `loadb 2000000`, `crc32` vergleichen, `protect off`, `erase`, `cp.b`, `cmp.b` (erwartet `Total of N bytes were the same`). Zuerst System (`0xff200000`), dann Config löschen (`0xfff60000`, 5 Sektoren), zuletzt Kernel (`0xff000000`). Erst bei Gleichheit neu starten.
