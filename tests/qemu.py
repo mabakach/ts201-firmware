@@ -52,13 +52,13 @@ class Guest:
 
     def __enter__(self) -> "Guest":
         try:
-            self.console.expect("login: ")
+            self.expect("login: ")
             self.boot_log = self.console.before
             self.console.sendline("root")
-            self.console.expect("# ")
+            self.expect("# ")
             # The quotes keep the echoed command from matching the new prompt.
             self.console.sendline("stty -echo; dmesg -n 1; PS1='__TS201''__# '")
-            self.console.expect_exact(PROMPT)
+            self.expect(re.escape(PROMPT))
         except (pexpect.TIMEOUT, pexpect.EOF):
             print(self.output())
             raise
@@ -78,8 +78,8 @@ class Guest:
         """console.expect for output that may stall.
 
         The serial port of this QEMU machine sometimes stops sending until it
-        receives a byte. A space does that; the shell ignores it in front of the
-        next command.
+        receives a byte. Ctrl-U does that: it only empties the line being typed,
+        in getty as in the shell.
         """
         deadline = time.monotonic() + TIMEOUT
         while True:
@@ -89,7 +89,7 @@ class Guest:
             except pexpect.TIMEOUT:
                 if time.monotonic() >= deadline:
                     raise
-                self.console.send(" ")
+                self.console.send("\x15")
 
     def run(self, cmd: str) -> tuple[int, str]:
         """Run cmd in the guest and return (exit status, output)."""
