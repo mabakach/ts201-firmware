@@ -107,8 +107,10 @@ Quellen: <https://wiki.netbsd.org/ports/sandpoint/instqnap/>,
 ### Netzwerk
 
 - Vorgabe: DHCP. Kommt keine Adresse zustande, gilt die Rückfalladresse
-  `192.168.5.50/24`, Gateway `192.168.5.1`, DNS `192.168.5.1 9.9.9.9`. DHCP wird
+  `192.168.1.50/24`, Gateway `192.168.1.1`, DNS `192.168.1.1 9.9.9.9`. DHCP wird
   weiter versucht; eine spätere Zusage ersetzt die Rückfalladresse.
+- Adresse, Gateway und DNS des Rückfalls sind beim Image-Build einstellbar
+  (`local/network.conf`, nicht im Git). Die genannten Werte sind die Vorgabe.
 - Vorgabe für den Hostnamen: `ts201`.
 - Das Gerät meldet sich per mDNS als `<hostname>.local` mit seinen Diensten
   (SMB, HTTPS, SSH).

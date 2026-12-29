@@ -38,11 +38,19 @@ Vorgabe ist DHCP, der Hostname ist `ts201`. Bekommt das Gerät keine Adresse, gi
 
 | Einstellung | Wert |
 |---|---|
-| Adresse | `192.168.5.50/24` |
-| Gateway | `192.168.5.1` |
-| DNS | `192.168.5.1 9.9.9.9` |
+| Adresse | `192.168.1.50/24` |
+| Gateway | `192.168.1.1` |
+| DNS | `192.168.1.1 9.9.9.9` |
 
-**Diese Werte passen nur zum Netz `192.168.5.0/24`.** Wer ein anderes Netz hat, ändert sie nach der ersten Anmeldung. Vor der Installation prüfen:
+Die Werte lassen sich beim Image-Build ändern. Dazu `local/network.conf` anlegen (nicht im Git), danach neu bauen:
+
+```sh
+TS201_FALLBACK_ADDRESS=192.168.5.50/24
+TS201_FALLBACK_GATEWAY=192.168.5.1
+TS201_FALLBACK_DNS="192.168.5.1 9.9.9.9"
+```
+
+**Die Vorgabe passt nur zum Netz `192.168.1.0/24`.** Wer ein anderes Netz hat, ändert sie nach der ersten Anmeldung. Vor der Installation prüfen:
 
 - Die Adresse ist frei und liegt ausserhalb des DHCP-Bereichs des Routers.
 - Die Adresse ist im Router oder in der eigenen Liste als fest vergeben eingetragen.
