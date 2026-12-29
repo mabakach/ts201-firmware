@@ -3,6 +3,7 @@
 #   ./build.sh <make target...>   run make with this repo as BR2_EXTERNAL
 #   ./build.sh shell              open a shell in the build container
 #   ./build.sh run <command...>   run a command in the build container
+# TS201_OUTPUT names the output volume (default ts201-output).
 set -eu
 
 repo=$(cd "$(dirname "$0")" && pwd)
@@ -22,7 +23,7 @@ tty=
 run() {
     podman run --rm -i $tty \
         -v "$repo":/src:ro \
-        -v ts201-output:/output \
+        -v "${TS201_OUTPUT:-ts201-output}":/output \
         -v ts201-dl:/dl \
         ts201-build "$@"
 }

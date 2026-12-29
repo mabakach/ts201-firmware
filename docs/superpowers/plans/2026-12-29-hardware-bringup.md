@@ -64,7 +64,7 @@
 - [ ] **Step 1: Test für `build.sh`.** In `test_build_sh.sh`: `TS201_OUTPUT=probe build all` ruft `podman run` mit `-v probe:/output` auf. Erwartet `FAIL`, dann `build.sh` anpassen, erwartet `PASS`.
 - [ ] **Step 2: `check-config.sh` verallgemeinern:** bei `kernel` alle Dateien aus `BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES` prüfen statt nur `linux.fragment`. Erwartet: `tests/test.sh` bleibt grün.
 - [ ] **Step 3: Image-Test schreiben** (`tests/test_ts201_image.py`, läuft im Container):
-  - `cuImage.ts201` beginnt mit dem uImage-Magic `27 05 19 56`, Ladeadresse im Header ist kleiner als `0x01000000`, Ladeadresse plus Länge ebenfalls.
+  - `cuImage.ts201` beginnt mit dem uImage-Magic `27 05 19 56`, Ladeadresse plus entpackte Grösse liegt unter `0x02000000`, entpackte Grösse höchstens `0x800000`.
   - `dtc -I dtb -O dts` des gebauten Baums enthält `compatible = "qnap,ts201"`, `reg = <0x00 0x8000000>` im Knoten `memory`, und **jede** Flash-Partition hat `read-only`.
   - Die sechs Partitionen entsprechen den Global Constraints, sind lückenlos und ergeben zusammen `0x1000000`.
   - Die Grösse wird ausgegeben (`image: N bytes`), noch ohne Grenze.
@@ -86,9 +86,9 @@
 - Produces: Shell auf der Konsole; dokumentierte Befehlsfolge zum RAM-Boot.
 
 - [ ] **Step 1: Image auf den Mac kopieren:** `./build.sh run cat /output/images/cuImage.ts201 > local/cuImage.ts201`.
-- [ ] **Step 2: In U-Boot `loadb 1000000`,** picocom beenden, `kermit scripts/send-kernel.ksc /dev/cu.usbserial-XXXX local/cuImage.ts201`. Erwartet nach einigen Minuten `## Total Size = ...` mit der Dateigrösse.
-- [ ] **Step 3: `iminfo 1000000`,** erwartet `Verifying Checksum ... OK`.
-- [ ] **Step 4: `setenv bootargs console=ttyS0,115200` (ohne `saveenv`), `bootm 1000000`.** Erwartet: `Linux version 6.18.71`, Login-Prompt, `uname -m` = `ppc`, `grep -c . /proc/mtd` = `7` (Kopfzeile und 6 Partitionen).
+- [ ] **Step 2: In U-Boot `loadb 2000000`,** picocom beenden, `kermit scripts/send-kernel.ksc /dev/cu.usbserial-XXXX local/cuImage.ts201`. Erwartet nach einigen Minuten `## Total Size = ...` mit der Dateigrösse.
+- [ ] **Step 3: `iminfo 2000000`,** erwartet `Verifying Checksum ... OK`.
+- [ ] **Step 4: `setenv bootargs console=ttyS0,115200` (ohne `saveenv`), `bootm 2000000`.** Erwartet: `Linux version 6.18.71`, Login-Prompt, `uname -m` = `ppc`, `grep -c . /proc/mtd` = `7` (Kopfzeile und 6 Partitionen).
 - [ ] **Step 5: Falls nichts erscheint:** Gerät aus und ein. Dann in dieser Reihenfolge, je ein Versuch mit Eintrag ins Protokoll: `simpleImage.ts201` mit `go`; frühe Ausgabe `CONFIG_PPC_EARLY_DEBUG` über den 16550 bei `0xfc004500`; Takt- und Speicherwerte im Device Tree mit `bdinfo` abgleichen. Ursache mit superpowers:systematic-debugging suchen.
 - [ ] **Step 6: Aus und ein,** prüfen, dass die QNAP-Firmware unverändert startet. Commit `board: document RAM boot of the TS-201 kernel`.
 
@@ -146,5 +146,5 @@ Voraussetzungen: Task 4 erfolgreich, Task 5 Schritte 1 bis 4, Tasks 0 bis 3 des 
 - [ ] **Step 2: `ts201_defconfig` anlegen** (Dienste wie in QEMU, `BR2_TARGET_ROOTFS_SQUASHFS`, ohne initramfs; `MTD_BLOCK`, `SQUASHFS`, `JFFS2_FS` fest, `SMB_SERVER` als Modul; `CC_OPTIMIZE_FOR_SIZE`, `SLUB_TINY`). Test grün machen. Passt der Kernel nicht in 2 MB: anhalten und dem Besitzer Optionen vorlegen (`bootcmd` ändern oder Zwischenlader).
 - [ ] **Step 3: Wiederherstellung schreiben:** exakte U-Boot-Befehle, um jede gesicherte Partition per `loadb` zurückzuschreiben, mit Adressen und Sektoren aus `flinfo`. Vor jedem Schreiben `crc32` im RAM gleich der Summe auf dem Mac.
 - [ ] **Step 4: `bootcmd` prüfen.** Startet es ein uImage ab `0xff000000`, bleibt die Umgebung unverändert; sonst die Änderung dem Besitzer vorlegen. Lädt es zusätzlich ein Ramdisk aus dem Flash, das vor dem Schreiben klären.
-- [ ] **Step 5: Bestätigung einholen,** dann schreiben, je Abbild: `loadb 1000000`, `crc32` vergleichen, `protect off`, `erase`, `cp.b`, `cmp.b` (erwartet `Total of N bytes were the same`). Zuerst System (`0xff200000`), dann Config löschen (`0xfff60000`, 5 Sektoren), zuletzt Kernel (`0xff000000`). Erst bei Gleichheit neu starten.
+- [ ] **Step 5: Bestätigung einholen,** dann schreiben, je Abbild: `loadb 2000000`, `crc32` vergleichen, `protect off`, `erase`, `cp.b`, `cmp.b` (erwartet `Total of N bytes were the same`). Zuerst System (`0xff200000`), dann Config löschen (`0xfff60000`, 5 Sektoren), zuletzt Kernel (`0xff000000`). Erst bei Gleichheit neu starten.
 - [ ] **Step 6: Kaltstart** führt ohne Eingriff ins eigene System: SSH-Anmeldung, `/config` ist JFFS2 und behält den Inhalt nach Neustart, `ts201-web storage list` zeigt die Platten. Commit `docs: flashing and recovery for the TS-201`.

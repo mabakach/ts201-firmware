@@ -1,0 +1,14 @@
+#!/opt/homebrew/bin/kermit +
+; Send a file to U-Boot, which must be waiting in "loadb".
+;   kermit + scripts/send-kernel.ksc <serial device> <file>
+if < \v(argc) 3 exit 1 "usage: kermit + scripts/send-kernel.ksc <device> <file>"
+set line \%1
+if fail exit 1 "cannot open \%1"
+set speed 115200
+set carrier-watch off
+set flow-control none
+robust
+set file type binary
+send \%2
+if fail exit 1 "transfer failed"
+exit 0

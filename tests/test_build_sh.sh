@@ -49,4 +49,13 @@ grep -q "check-config.sh kernel" "$FAKE_LOG" ||
 grep -q "ts201-web-dirclean" "$FAKE_LOG" ||
     { echo "FAIL: all does not rebuild ts201-web"; exit 1; }
 
+# TS201_OUTPUT selects the output volume, so the device build keeps its own.
+export TS201_OUTPUT=probe
+build all
+unset TS201_OUTPUT
+grep -q -- "-v probe:/output" "$FAKE_LOG" ||
+    { echo "FAIL: TS201_OUTPUT ignored"; exit 1; }
+grep -q -- "-v ts201-output:/output" "$FAKE_LOG" &&
+    { echo "FAIL: default volume used despite TS201_OUTPUT"; exit 1; }
+
 echo PASS

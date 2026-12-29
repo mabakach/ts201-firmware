@@ -31,6 +31,16 @@ der Kernel auf dem 603e ist erst am Gerät geprüft.
 
 QEMU bildet das TS-201 nicht nach.
 
+## Image für das Gerät (RAM-Boot)
+
+    scripts/make-device-key.sh      # Schlüssel in local/, nie im Git
+    export TS201_OUTPUT=ts201-output-ram
+    ./build.sh ts201_ram_defconfig
+    ./build.sh all
+    ./build.sh run python3 /src/tests/test_ts201_image.py
+    ./build.sh run cat /output/images/cuImage.ts201 > local/cuImage.ts201
+    unset TS201_OUTPUT
+
 ## Zugang
 
 SSH nur mit Schlüssel. Das Image enthält keinen Schlüssel.
