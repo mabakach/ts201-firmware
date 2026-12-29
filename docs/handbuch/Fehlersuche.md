@@ -1,0 +1,30 @@
+# Fehlersuche
+
+## Bau
+
+| Meldung oder Symptom | Ursache, Abhilfe |
+|---|---|
+| `not enough memory in podman VM` | VM auf mindestens 8 GB stellen |
+| Option fehlt nach dem Bau | Abhängigkeit nicht erfüllt, oder `linux-reconfigure` vergessen |
+| Alles wird neu gebaut | Volume `ts201-output` wurde gelöscht (`podman volume prune`) |
+| `No such file` direkt nach dem Ändern einer Datei auf dem Mac | gemeinsames Dateisystem der VM hinkt nach; kurz warten, wiederholen |
+| Entferntes Paket ist noch im Image | `./build.sh clean` und neu bauen |
+
+Der freie Platz auf dem Mac wächst nicht, wenn man Volumes löscht: die Datei der Podman-VM schrumpft nicht.
+
+## Gerät (noch ohne Erfahrungswerte)
+
+| Symptom | Vorgehen |
+|---|---|
+| Keine Ausgabe auf der Konsole | TX/RX tauschen, 3,3 V, 115200 8N1 prüfen |
+| Übertragung bricht ab | `loadb` erneut |
+| Kernel startet nicht oder hängt | Aus und ein; die QNAP-Firmware startet wieder, solange nichts ins Flash geschrieben wurde |
+
+## System
+
+| Symptom | Vorgehen |
+|---|---|
+| Warnung `no configuration storage` | `/config` liegt im RAM; Einstellungen gehen beim Ausschalten verloren |
+| Freigabe fehlt | Meldungen von `ts201-web apply` lesen |
+| SMB meldet `NT_STATUS_ACCESS_DENIED` beim Verbinden | Freigabe wird nicht angeboten, oder Benutzer hat keine Rechte |
+| Volume fehlt nach dem Start | `ts201-web storage list`, `cat /proc/mdstat`, `dmesg` |

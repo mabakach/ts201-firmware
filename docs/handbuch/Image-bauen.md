@@ -1,0 +1,66 @@
+# Image bauen
+
+## Voraussetzungen
+
+- [Podman](https://podman.io); entwickelt auf einem Mac mit Apple Silicon.
+- Mindestens 8 GB RAM in der Podman-VM (`podman machine set --memory 8192`, VM vorher stoppen). `build.sh` bricht sonst ab.
+- Rund 25 GB freier Platz in der VM.
+- Internetzugang beim ersten Bau.
+
+Gebaut wird vollständig im Container (`build/Containerfile`: Debian mit festgelegtem Buildroot-Stand). Auf dem Mac wird nichts installiert.
+
+## Die zwei Konfigurationen
+
+| Konfiguration | Zweck | Ergebnis |
+|---|---|---|
+| `ts201_qemu_defconfig` | das ganze System mit allen Diensten, für QEMU | `vmlinux`, `rootfs.squashfs`, `rootfs.ext2` |
+| `ts201_ram_defconfig` | kleines System für den RAM-Start am Gerät | `cuImage.ts201` mit eingebautem initramfs |
+
+Eine dritte Konfiguration fürs Flash des Geräts gibt es noch nicht.
+
+## System für QEMU
+
+    git clone https://github.com/mabakach/ts201-firmware.git
+    cd ts201-firmware
+    ./build.sh ts201_qemu_defconfig
+    ./build.sh all
+
+Die beiden Aufrufe müssen getrennt sein. Der erste Bau erzeugt auch die Toolchain und dauert lange.
+
+## Image für das Gerät
+
+    scripts/make-device-key.sh      # SSH-Schlüssel in local/, nie im Git
+    export TS201_OUTPUT=ts201-output-ram
+    ./build.sh ts201_ram_defconfig
+    ./build.sh all
+    ./build.sh run python3 /src/tests/test_ts201_image.py
+    ./build.sh run cat /output/images/cuImage.ts201 > local/cuImage.ts201
+    unset TS201_OUTPUT
+
+Dieses Image enthält den erzeugten **öffentlichen** Schlüssel. Es ist damit persönlich und sollte nicht weitergegeben werden.
+
+## Aufrufe von `build.sh`
+
+| Aufruf | Wirkung |
+|---|---|
+| `./build.sh <Ziel …>` | `make` in Buildroot mit diesem Repo als `BR2_EXTERNAL` |
+| `./build.sh shell` | Shell im Build-Container |
+| `./build.sh run <Befehl …>` | Befehl im Build-Container |
+
+| Variable | Bedeutung | Vorgabe |
+|---|---|---|
+| `TS201_OUTPUT` | Name des Ausgabe-Volumes | `ts201-output` |
+| `TS201_MIN_MEM_BYTES` | verlangter Speicher der VM | `7500000000` |
+
+Ausgaben liegen im Volume `ts201-output` (bzw. `TS201_OUTPUT`), Downloads in `ts201-dl`. **`podman volume prune` löscht beide**, wenn gerade kein Container läuft.
+
+## Nach Änderungen
+
+| Geändert | Befehl |
+|---|---|
+| `web/` | `./build.sh all` (baut `ts201-web` immer neu) |
+| `board/ts201/linux.fragment` | `./build.sh linux-reconfigure all` |
+| Defconfig | `./build.sh <name>_defconfig`, dann `./build.sh all` |
+| Paket entfernt, Toolchain geändert | `./build.sh clean`, Defconfig laden, `./build.sh all` |
+
+Buildroot lässt Optionen mit unerfüllten Abhängigkeiten stillschweigend weg. `build.sh` prüft das und bricht ab.

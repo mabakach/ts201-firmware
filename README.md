@@ -21,7 +21,8 @@ Verbindung zu QNAP.
 | Kernel für das TS-201 (Device Tree, RAM-Boot) | gebaut, am Gerät ungeprüft |
 | Ins Flash schreiben | offen |
 
-Entwurf und Pläne liegen unter `docs/superpowers/`.
+Ausführliche Dokumentation: [Handbuch](docs/handbuch/README.md). Entwurf und Pläne
+liegen unter `docs/superpowers/`.
 
 ## Voraussetzungen
 

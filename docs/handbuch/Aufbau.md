@@ -1,0 +1,48 @@
+# Aufbau
+
+## Flash (geplant, aus Fremdquelle)
+
+Basisadresse `0xff000000`.
+
+| Bereich | Offset | Grösse | Inhalt |
+|---|---|---|---|
+| Kernel | `0x000000` | 2 MB | |
+| System | `0x200000` | 12 MB | SquashFS, nur lesbar |
+| Vendor | `0xe00000` | 1 MB | unberührt |
+| U-Boot | `0xf00000` | 256 KB | unberührt |
+| U-Boot-Umgebung | `0xf40000` | 128 KB | unberührt |
+| Konfiguration | `0xf60000` | 640 KB | JFFS2 auf `/config` |
+
+Die Platten tragen nur Daten. Das System läuft auch ohne Platten.
+
+## Laufzeit
+
+| Ort | Art | Inhalt |
+|---|---|---|
+| `/` | SquashFS, nur lesbar | System |
+| `/config` | JFFS2 am Gerät; in QEMU Platte mit Label `ts201-config`; sonst tmpfs mit Warnung | `ts201.conf`, SSH-Schlüssel, SMB-Passwörter |
+| `/run/ts201` | tmpfs | erzeugte Dateien der Dienste |
+| `/data/vol1`, `/data/vol2` | ext4 | Daten |
+
+Startreihenfolge: `S05storage` (Volumes), `S30persist` (Schlüssel), `S35apply` (Konfiguration), `S40network`, `S50dropbear`, `S60ksmbd`.
+
+## Verzeichnisse im Repo
+
+| Pfad | Inhalt |
+|---|---|
+| `build.sh`, `build/` | Build im Container |
+| `configs/` | Buildroot-Konfigurationen |
+| `board/ts201/` | Kernel-Patch, Kernel-Optionen, Dateien im Image |
+| `package/`, `web/` | das Programm `ts201-web` (Rust, ohne Fremd-Crates) |
+| `scripts/` | Schlüssel, Übertragung, Prüfung der Konfiguration |
+| `tests/` | Tests |
+| `docs/` | Entwurf, Pläne, Konfigurationsformat |
+
+Nicht im Git: `local/` (Schlüssel, Geräte-Image), `orig/` (Sicherungen, Datenblatt).
+
+## Sicherheit
+
+- SSH nur mit Schlüssel; das System-Image enthält weder Schlüssel noch Passwörter.
+- Die serielle Konsole meldet `root` ohne Passwort an: wer das Gerät öffnen kann, hat Vollzugriff.
+- Das Gerät ist für das lokale Netz gedacht, nicht für das Internet.
+- Im Image läuft derzeit auch `lighttpd` mit seiner Standardkonfiguration; es ist für die spätere Weboberfläche vorgesehen.
