@@ -1,0 +1,8 @@
+# Features the NAS needs on top of Buildroot's g3beige configuration.
+CONFIG_MD=y
+CONFIG_BLK_DEV_MD=y
+CONFIG_MD_RAID1=y
+CONFIG_SQUASHFS=y
+CONFIG_NETWORK_FILESYSTEMS=y
+CONFIG_NFSD=y
+CONFIG_SMB_SERVER=y

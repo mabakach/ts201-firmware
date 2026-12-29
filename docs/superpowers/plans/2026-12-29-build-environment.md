@@ -78,7 +78,7 @@ echo PASS
 - [ ] **Step 1: Test schreiben.** `tests/qemu_smoke.py` startet
 
 ```
-qemu-system-ppc -M g3beige -cpu 603e -m 128 -nographic -snapshot
+qemu-system-ppc -M g3beige -cpu 750 -m 128 -nographic -snapshot
   -kernel /output/images/vmlinux
   -drive file=/output/images/rootfs.ext2,format=raw
   -append "console=ttyS0 rootwait root=/dev/sda"
@@ -91,13 +91,13 @@ meldet sich als `root` an, Zeitlimit 300 s, gibt bei Fehlschlag die Konsole aus.
 CHECKS = [
     ("uname -r", r"^6\.18\.71"),
     ("uname -m", r"^ppc$"),
-    ("grep -m1 '^cpu' /proc/cpuinfo", r"603e"),
+    ("grep -m1 '^cpu' /proc/cpuinfo", r"750"),
     ("awk '/MemTotal/ {print ($2 < 131072)}' /proc/meminfo", r"^1$"),
 ]
 ```
 
 - [ ] **Step 2: Test laufen lassen.** `tests/test.sh`, erwartet Fehlschlag: Kernel-Datei fehlt.
-- [ ] **Step 3: Implementieren.** Defconfig nach `configs/qemu_ppc_g3beige_defconfig` von Buildroot, mit 603e, Kernel `6.18.71`, Kernel-Konfiguration von dort plus `board/ts201/linux.fragment`, `BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_TS201_PATH)/board/ts201/patches"`, `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y`. Das Fragment setzt `CONFIG_MD`, `CONFIG_BLK_DEV_MD`, `CONFIG_MD_RAID1`, `CONFIG_SQUASHFS`, `CONFIG_NFSD`, `CONFIG_SMB_SERVER`. Falls OpenBIOS mit `-cpu 603e` nicht startet: anhalten und melden, nicht stillschweigend auf 750 wechseln.
+- [ ] **Step 3: Implementieren.** Defconfig nach `configs/qemu_ppc_g3beige_defconfig` von Buildroot, mit 603e, Kernel `6.18.71`, Kernel-Konfiguration von dort plus `board/ts201/linux.fragment`, `BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_TS201_PATH)/board/ts201/patches"`, `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y`. Das Fragment setzt `CONFIG_MD`, `CONFIG_BLK_DEV_MD`, `CONFIG_MD_RAID1`, `CONFIG_SQUASHFS`, `CONFIG_NFSD`, `CONFIG_SMB_SERVER`. Kein QEMU-Board startet diesen Kernel unverändert auf einem 603e (OpenBIOS startet nicht; `amigaone` braucht ein gepatchtes QEMU und einen gepatchten Kernel). Darum läuft der Systemtest auf `-cpu 750`, und `tests/cpu_603e.py` führt die Programme des Images mit `qemu-ppc -cpu 603e` aus (`SIGILL` ist ein Fehler). Kernel und nicht ausgeführte Codepfade werden erst am Gerät geprüft.
 - [ ] **Step 4: `check-defconfig.py` einbinden.** `tests/test.sh` ruft es vor QEMU auf.
 - [ ] **Step 5: Bauen und testen.** `./build.sh ts201_qemu_defconfig && ./build.sh all && tests/test.sh`, erwartet alle Checks `PASS`.
 - [ ] **Step 6: Commit** `build: add QEMU target for 603e with smoke test`

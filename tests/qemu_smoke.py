@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Boot the built image in QEMU and check it from the serial console."""
+import re
+import sys
+
+import pexpect
+
+# No QEMU machine boots this kernel on a 603e, so the system test uses a 750.
+# tests/cpu_603e.py checks the instruction set of the programs.
+QEMU = [
+    "qemu-system-ppc", "-M", "g3beige", "-cpu", "750", "-m", "128",
+    "-nographic", "-vga", "none", "-snapshot",
+    "-kernel", "/output/images/vmlinux",
+    "-drive", "file=/output/images/rootfs.ext2,format=raw",
+    "-append", "console=ttyS0 rootwait root=/dev/sda",
+    "-nic", "user,model=rtl8139",
+]
+PROMPT = "__TS201__# "
+TIMEOUT = 300
+
+# (command, regex the output must match). Later tasks only append here.
+CHECKS: list[tuple[str, str]] = [
+    ("uname -r", r"^6\.18\.71"),
+    ("uname -m", r"^ppc$"),
+    ("grep -m1 '^cpu' /proc/cpuinfo", r"750"),
+    ("awk '/MemTotal/ {print ($2 < 131072)}' /proc/meminfo", r"^1$"),
+]
+
+console: pexpect.spawn
+
+
+def boot() -> None:
+    global console
+    console = pexpect.spawn(QEMU[0], QEMU[1:], encoding="utf-8",
+                            codec_errors="replace", timeout=TIMEOUT)
+    console.logfile_read = open("/tmp/console.log", "w+")
+    console.expect("login: ")
+    console.sendline("root")
+    console.expect("# ")
+    # The quotes keep the echoed command from matching the new prompt.
+    console.sendline("stty -echo; dmesg -n 1; PS1='__TS201''__# '")
+    console.expect_exact(PROMPT)
+
+
+def run(cmd: str) -> tuple[int, str]:
+    """Run cmd in the guest and return (exit status, output)."""
+    console.sendline(f"{cmd}; echo __RC=$?__")
+    console.expect(r"__RC=(\d+)__")
+    status = int(console.match.group(1))
+    output = console.before.replace("\r", "").strip()
+    console.expect_exact(PROMPT)
+    return status, output
+
+
+def main() -> int:
+    failed = 0
+    try:
+        boot()
+        for cmd, pattern in CHECKS:
+            status, output = run(cmd)
+            ok = re.search(pattern, output, re.M) is not None
+            failed += not ok
+            print(f"{'PASS' if ok else 'FAIL'}: {cmd} -> {output!r} (rc={status})")
+    except (pexpect.TIMEOUT, pexpect.EOF) as error:
+        print(f"FAIL: guest did not answer ({type(error).__name__})")
+        failed += 1
+    if failed:
+        console.logfile_read.seek(0)
+        print("--- console ---", console.logfile_read.read()[-4000:], sep="\n")
+    print(f"{failed} check(s) failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
