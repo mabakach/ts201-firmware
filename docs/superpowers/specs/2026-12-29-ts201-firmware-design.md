@@ -107,7 +107,7 @@ Quellen: <https://wiki.netbsd.org/ports/sandpoint/instqnap/>,
 ### Netzwerk
 
 - Vorgabe: DHCP. Kommt keine Adresse zustande, gilt die Rückfalladresse
-  `192.168.1.20/24`, Gateway `192.168.1.1`, DNS `192.168.1.1 9.9.9.9`. DHCP wird
+  `192.168.5.20/24`, Gateway `192.168.5.1`, DNS `192.168.5.1 9.9.9.9`. DHCP wird
   weiter versucht; eine spätere Zusage ersetzt die Rückfalladresse.
 - Vorgabe für den Hostnamen: `ts201`.
 - Das Gerät meldet sich per mDNS als `<hostname>.local` mit seinen Diensten
