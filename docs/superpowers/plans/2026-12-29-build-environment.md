@@ -97,7 +97,7 @@ CHECKS = [
 ```
 
 - [ ] **Step 2: Test laufen lassen.** `tests/test.sh`, erwartet Fehlschlag: Kernel-Datei fehlt.
-- [ ] **Step 3: Implementieren.** Defconfig nach `configs/qemu_ppc_g3beige_defconfig` von Buildroot, mit 603e, Kernel `6.18.71`, Kernel-Konfiguration von dort plus `board/ts201/linux.fragment`, `BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_TS201_PATH)/board/ts201/patches"`, `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y`. Das Fragment setzt `CONFIG_MD`, `CONFIG_BLK_DEV_MD`, `CONFIG_MD_RAID1`, `CONFIG_SQUASHFS`, `CONFIG_NFSD`, `CONFIG_SMB_SERVER`. Kein QEMU-Board startet diesen Kernel unverändert auf einem 603e (OpenBIOS startet nicht; `amigaone` braucht ein gepatchtes QEMU und einen gepatchten Kernel). Darum läuft der Systemtest auf `-cpu 750`, und `tests/cpu_603e.py` führt die Programme des Images mit `qemu-ppc -cpu 603e` aus (`SIGILL` ist ein Fehler). Kernel und nicht ausgeführte Codepfade werden erst am Gerät geprüft.
+- [ ] **Step 3: Implementieren.** Defconfig nach `configs/qemu_ppc_g3beige_defconfig` von Buildroot, mit 603e, Kernel `6.18.71`, Kernel-Konfiguration von dort plus `board/ts201/linux.fragment`, `BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_TS201_PATH)/board/ts201/patches"`, `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y`. Das Fragment setzt `CONFIG_MD`, `CONFIG_BLK_DEV_MD`, `CONFIG_MD_RAID1`, `CONFIG_SQUASHFS`, `CONFIG_NFSD`, `CONFIG_SMB_SERVER`. Kein QEMU-Board startet diesen Kernel unverändert auf einem 603e (OpenBIOS startet nicht; `amigaone` braucht ein gepatchtes QEMU und einen gepatchten Kernel). Darum läuft der Systemtest auf `-cpu 750`, und `tests/cpu_603e.py` führt die Programme des Images mit `qemu-ppc -cpu 603e` aus (`SIGILL` ist ein Fehler; QEMU kennt für 603e und 750 dieselben Programmbefehle, der Gewinn ist, dass jedes Programm läuft). Kernel und nicht ausgeführte Codepfade werden erst am Gerät geprüft.
 - [ ] **Step 4: `check-defconfig.py` einbinden.** `tests/test.sh` ruft es vor QEMU auf.
 - [ ] **Step 5: Bauen und testen.** `./build.sh ts201_qemu_defconfig && ./build.sh all && tests/test.sh`, erwartet alle Checks `PASS`.
 - [ ] **Step 6: Commit** `build: add QEMU target for 603e with smoke test`
@@ -123,7 +123,7 @@ CHECKS = [
 
 - [ ] **Step 2: `tests/test.sh`**, erwartet `FAIL` beim ersten neuen Check.
 - [ ] **Step 3: Pakete aktivieren:** `mdadm`, `ksmbd-tools`, `nfs-utils` (Server), `lighttpd` mit OpenSSL, `dropbear`, `smartmontools`, samt deren Abhängigkeiten.
-- [ ] **Step 4: `./build.sh ts201_qemu_defconfig all && tests/test.sh`**, erwartet `PASS`.
+- [ ] **Step 4: `./build.sh ts201_qemu_defconfig && ./build.sh all && tests/test.sh`**, erwartet `PASS`.
 - [ ] **Step 5: Commit** `build: add NAS service packages`
 
 Zusätzlich SSH-Anmeldung, nur mit Schlüssel.
@@ -137,7 +137,7 @@ Zusätzlich SSH-Anmeldung, nur mit Schlüssel.
   - `ssh -p 2222 -o PubkeyAuthentication=no -o BatchMode=yes root@127.0.0.1 true` scheitert, und die Fehlermeldung nennt `publickey` als einzige Methode.
 - [ ] **Step 7: `tests/test.sh`**, erwartet `FAIL` bei der zweiten Prüfung (Passwort noch erlaubt).
 - [ ] **Step 8: Overlay anlegen,** `BR2_ROOTFS_OVERLAY` in der Defconfig setzen.
-- [ ] **Step 9: `./build.sh ts201_qemu_defconfig all && tests/test.sh`**, erwartet `PASS`.
+- [ ] **Step 9: `./build.sh ts201_qemu_defconfig && ./build.sh all && tests/test.sh`**, erwartet `PASS`.
 - [ ] **Step 10: Commit** `build: allow SSH login with keys only`
 
 ### Task 4: Rust-Programm für das Zielsystem
@@ -169,6 +169,6 @@ und in `CHECKS`: `("ts201-web --version", r"^ts201-web 0\.1\.0$")`.
 
 - [ ] **Step 2: `tests/test.sh`**, erwartet `FAIL` beim neuen Check.
 - [ ] **Step 3: Programm und Paket anlegen.**
-- [ ] **Step 4: `./build.sh ts201_qemu_defconfig all && tests/test.sh`**, erwartet `PASS`. Zusätzlich `cargo test` in `web/`, falls Cargo auf dem Mac vorhanden ist, sonst im Container.
+- [ ] **Step 4: `./build.sh ts201_qemu_defconfig && ./build.sh all && tests/test.sh`**, erwartet `PASS`. Zusätzlich `cargo test` in `web/`, falls Cargo auf dem Mac vorhanden ist, sonst im Container.
 - [ ] **Step 5: `README.md`** mit den Befehlen zum Bauen und Testen anlegen.
 - [ ] **Step 6: Commit** `web: add ts201-web skeleton built by Buildroot`

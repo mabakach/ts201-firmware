@@ -33,6 +33,9 @@ CHECKS: list[tuple[str, str]] = [
     ("lighttpd -v", r"lighttpd/1\.4.*ssl"),
     ("command -v dropbear", r"dropbear$"),
     ("smartctl --version", r"smartctl \d"),
+    ("grep -cw nfsd /proc/filesystems", r"^1$"),
+    ("cat /proc/mdstat", r"Personalities :.*\[raid1\]"),
+    ("test -d /sys/class/ksmbd-control && echo present", r"^present$"),
     ("ts201-web --version", r"^ts201-web 0\.1\.0$"),
 ]
 

@@ -14,7 +14,7 @@ Podman mit mindestens 8 GB RAM in der VM.
     ./build.sh ts201_qemu_defconfig
     ./build.sh all
 
-Nach einem Abbruch einfach `./build.sh all` erneut starten. Ausgabe und Downloads
+`./build.sh all` baut `ts201-web` immer neu. Nach Änderungen an\n`board/ts201/linux.fragment`: `./build.sh linux-reconfigure all`. Fehlt danach eine\nverlangte Option in der Konfiguration, bricht der Build ab.\n\nNach einem Abbruch einfach `./build.sh all` erneut starten. Ausgabe und Downloads
 liegen in den Volumes `ts201-output` und `ts201-dl`.
 
 `./build.sh shell` öffnet eine Shell im Build-Container.
@@ -25,9 +25,9 @@ liegen in den Volumes `ts201-output` und `ts201-dl`.
     sh tests/test_build_sh.sh  # Build-Skript
 
 Kein QEMU-Board startet den Kernel auf einem 603e. Der Systemtest läuft darum auf
-einer emulierten CPU 750. `tests/cpu_603e.py` führt die Programme des Images mit
-`qemu-ppc -cpu 603e` aus. Kernel und nicht ausgeführte Codepfade sind erst am
-Gerät geprüft.
+einer emulierten CPU 750. `tests/cpu_603e.py` führt alle Programme des Images mit
+`qemu-ppc -cpu 603e` aus. QEMU kennt für 603e und 750 dieselben Programmbefehle;
+der Kernel auf dem 603e ist erst am Gerät geprüft.
 
 QEMU bildet das TS-201 nicht nach.
 

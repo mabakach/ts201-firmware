@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Run the programs of the built image on an emulated 603e (user mode).
+"""Run every program of the built image on an emulated 603e (user mode).
 
-The system test boots on a PowerPC 750, which also accepts instructions the
-603e lacks. Here qemu-ppc kills such a program with SIGILL. Only the code a
-program actually executes for --version is covered, and no kernel code.
+The system test boots on a PowerPC 750 and starts only some programs. This runs
+all of them with --version under qemu-ppc -cpu 603e, which kills a program that
+executes an instruction outside that model with SIGILL. QEMU gives the 603e and
+the 750 the same user-level instructions, so the gain is breadth. Neither kernel
+code nor paths that --version does not reach are covered.
 """
 import os
 import signal

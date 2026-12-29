@@ -20,7 +20,7 @@ tty=
 [ -t 0 ] && [ -t 1 ] && tty=-t
 
 run() {
-    exec podman run --rm -i $tty \
+    podman run --rm -i $tty \
         -v "$repo":/src:ro \
         -v ts201-output:/output \
         -v ts201-dl:/dl \
@@ -28,10 +28,33 @@ run() {
 }
 
 case "${1:-}" in
-    shell) run bash ;;
-    run) shift; run "$@" ;;
+    shell) run bash; exit ;;
+    run) shift; run "$@"; exit ;;
 esac
 
 external=
 [ -f "$repo/external.desc" ] && external=BR2_EXTERNAL=/src
+
+# What to verify afterwards. The kernel .config is only current after a full build.
+check=
+full=
+[ $# -eq 0 ] && full=1
+for arg in "$@"; do
+    case $arg in
+        *_defconfig) check=config ;;
+        all) full=1 ;;
+    esac
+done
+if [ -n "$full" ]; then
+    check=kernel
+    # Buildroot copies web/ only once; start the package afresh so edits count.
+    run sh -c 'if grep -qs "^BR2_PACKAGE_TS201_WEB=y" /output/.config; then
+        make O=/output BR2_DL_DIR=/dl BR2_EXTERNAL=/src ts201-web-dirclean >/dev/null; fi'
+fi
+
 run make O=/output BR2_DL_DIR=/dl $external "$@"
+
+# Kconfig drops options with unmet dependencies without failing; fail here.
+if [ -n "$check" ]; then
+    run sh /src/scripts/check-config.sh "$check"
+fi
