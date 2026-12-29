@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Boot the built image in QEMU and check it from the serial console."""
-import re
 import subprocess
 import sys
 import tempfile
@@ -8,18 +7,7 @@ from pathlib import Path
 
 import pexpect
 
-# No QEMU machine boots this kernel on a 603e, so the system test uses a 750.
-# tests/cpu_603e.py checks the instruction set of the programs.
-QEMU = [
-    "qemu-system-ppc", "-M", "g3beige", "-cpu", "750", "-m", "128",
-    "-nographic", "-vga", "none", "-snapshot",
-    "-kernel", "/output/images/vmlinux",
-    "-drive", "file=/output/images/rootfs.ext2,format=raw",
-    "-append", "console=ttyS0 rootwait root=/dev/sda",
-    "-nic", "user,model=rtl8139,hostfwd=tcp:127.0.0.1:2222-:22",
-]
-PROMPT = "__TS201__# "
-TIMEOUT = 300
+from qemu import IMAGES, Checks, Guest
 
 # (command, regex the output must match). Later tasks only append here.
 CHECKS: list[tuple[str, str]] = [
@@ -39,85 +27,39 @@ CHECKS: list[tuple[str, str]] = [
     ("ts201-web --version", r"^ts201-web 0\.1\.0$"),
 ]
 
-console: pexpect.spawn
-
-
-def boot() -> None:
-    global console
-    console = pexpect.spawn(QEMU[0], QEMU[1:], encoding="utf-8",
-                            codec_errors="replace", timeout=TIMEOUT)
-    console.logfile_read = open("/tmp/console.log", "w+")
-    console.expect("login: ")
-    console.sendline("root")
-    console.expect("# ")
-    # The quotes keep the echoed command from matching the new prompt.
-    console.sendline("stty -echo; dmesg -n 1; PS1='__TS201''__# '")
-    console.expect_exact(PROMPT)
-
-
-def run(cmd: str) -> tuple[int, str]:
-    """Run cmd in the guest and return (exit status, output)."""
-    console.sendline(f"{cmd}; echo __RC=$?__")
-    console.expect(r"__RC=(\d+)__")
-    status = int(console.match.group(1))
-    output = console.before.replace("\r", "").strip()
-    console.expect_exact(PROMPT)
-    return status, output
-
-
-def ssh(*options: str, command: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["ssh", "-p", "2222", "-o", "StrictHostKeyChecking=no",
-         "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
-         "-o", "BatchMode=yes", *options, "root@127.0.0.1", command],
-        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
-
-
-def check_ssh() -> int:
-    """Check key-only SSH login and return the number of failed checks."""
-    failed = 0
+def check_ssh(guest: Guest, checks: Checks) -> None:
+    """Check key-only SSH login."""
     with tempfile.TemporaryDirectory() as directory:
         key = Path(directory, "key")
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "",
                         "-f", str(key)], check=True)
         public = key.with_suffix(".pub").read_text().strip()
         # A throwaway key, placed at run time: the image holds none.
-        run("mkdir -p /root/.ssh && chmod 700 /root/.ssh && "
+        guest.run("mkdir -p /root/.ssh && chmod 700 /root/.ssh && "
             f"echo '{public}' > /root/.ssh/authorized_keys")
 
-        login = ssh("-i", str(key), command="uname -m")
-        ok = login.stdout.strip() == "ppc"
-        failed += not ok
-        print(f"{'PASS' if ok else 'FAIL'}: ssh with key -> "
-              f"{login.stdout.strip() or login.stderr.strip()!r}")
+        login = guest.ssh("-i", str(key), command="uname -m")
+        checks.check("ssh with key ->", login.stdout.strip() == "ppc",
+                     login.stdout.strip() or login.stderr.strip())
 
-        denied = ssh("-o", "PubkeyAuthentication=no", command="true")
-        ok = (denied.returncode != 0
-              and "Permission denied (publickey)." in denied.stderr)
-        failed += not ok
-        print(f"{'PASS' if ok else 'FAIL'}: ssh without key -> "
-              f"{denied.stderr.strip()!r} (rc={denied.returncode})")
-    return failed
+        denied = guest.ssh("-o", "PubkeyAuthentication=no", command="true")
+        checks.check(f"ssh without key (rc={denied.returncode}) ->",
+                     denied.returncode != 0
+                     and "Permission denied (publickey)." in denied.stderr,
+                     denied.stderr.strip())
 
 
 def main() -> int:
-    failed = 0
+    checks = Checks()
     try:
-        boot()
-        for cmd, pattern in CHECKS:
-            status, output = run(cmd)
-            ok = re.search(pattern, output, re.M) is not None
-            failed += not ok
-            print(f"{'PASS' if ok else 'FAIL'}: {cmd} -> {output!r} (rc={status})")
-        failed += check_ssh()
+        # The ext2 image, writable: the SSH check stores a throwaway key.
+        with Guest([f"{IMAGES}/rootfs.ext2"], append="rw") as guest:
+            for cmd, pattern in CHECKS:
+                checks.expect(guest, cmd, pattern)
+            check_ssh(guest, checks)
     except (pexpect.TIMEOUT, pexpect.EOF, subprocess.TimeoutExpired) as error:
-        print(f"FAIL: guest did not answer ({type(error).__name__})")
-        failed += 1
-    if failed:
-        console.logfile_read.seek(0)
-        print("--- console ---", console.logfile_read.read()[-4000:], sep="\n")
-    print(f"{failed} check(s) failed")
-    return 1 if failed else 0
+        checks.check("guest answers", False, type(error).__name__)
+    return checks.result()
 
 
 if __name__ == "__main__":

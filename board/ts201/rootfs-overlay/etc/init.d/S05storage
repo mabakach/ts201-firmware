@@ -1,0 +1,19 @@
+#!/bin/sh
+# Mount the configuration storage on /config: the flash partition "Config" on
+# the device, a disk labelled ts201-config in QEMU, else memory.
+
+mount_config() {
+    if grep -q '"Config"' /proc/mtd 2>/dev/null; then
+        mount -t jffs2 -o noatime mtd:Config /config && return
+    fi
+    disk=$(blkid | sed -n 's/^\([^:]*\):.* LABEL="ts201-config".*/\1/p' | head -n 1)
+    [ -n "$disk" ] && mount -t ext4 -o noatime "$disk" /config && return
+
+    echo "warning: no configuration storage, settings are lost at power off"
+    mount -t tmpfs -o mode=755 tmpfs /config
+}
+
+case "$1" in
+    start) mount_config ;;
+    stop) umount /config ;;
+esac
