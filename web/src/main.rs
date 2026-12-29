@@ -194,7 +194,26 @@ const SOCKET: &str = "/run/ts201/web.sock";
 
 /// The device the web interface runs on.
 struct Device;
-impl ui::System for Device {}
+impl ui::System for Device {
+    fn hash(&self, password: &str, salt: &str) -> Result<String, String> {
+        // On standard input (-P 0): an argument would show up in ps.
+        let mut child = Command::new("mkpasswd")
+            .args(["-m", "sha512", "-P", "0", "-S", salt])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("mkpasswd: {e}"))?;
+        let mut input = child.stdin.take().expect("piped");
+        writeln!(input, "{password}").map_err(|e| e.to_string())?;
+        drop(input);
+        let output = child.wait_with_output().map_err(|e| e.to_string())?;
+        let hash = String::from_utf8_lossy(&output.stdout).trim_end().to_string();
+        if !output.status.success() || !hash.starts_with("$6$") {
+            return Err(format!("mkpasswd: {}", output.status));
+        }
+        Ok(hash)
+    }
+}
 
 fn serve_command() -> Result<(), Error> {
     let state = ui::State::new(CONFIG.into(), "/".into(), Box::new(Device));

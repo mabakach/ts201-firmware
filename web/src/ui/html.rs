@@ -20,3 +20,21 @@ pub fn page(title: &str, body: &str) -> String {
          </style>\n</head>\n<body>\n<h1>{title}</h1>\n{body}\n</body>\n</html>\n"
     )
 }
+
+/// A form that posts to this interface. The fields are HTML.
+pub fn form(action: &str, csrf: &str, fields: &str) -> String {
+    format!(
+        "<form method=\"post\" action=\"{}\">\n<input type=\"hidden\" name=\"csrf\" value=\"{}\">\n\
+         {fields}\n</form>\n",
+        escape(action),
+        escape(csrf)
+    )
+}
+
+/// A notice above a form; nothing for an empty text.
+pub fn message(text: &str) -> String {
+    if text.is_empty() {
+        return String::new();
+    }
+    format!("<p role=\"alert\"><strong>{}</strong></p>\n", escape(text))
+}

@@ -66,6 +66,12 @@ Das Gerät meldet sich per mDNS als `<hostname>.local`, ab Werk `ts201.local`, a
     ssh root@ts201.local
     smb://ts201.local
 
+## Weboberfläche
+
+`https://ts201.local` (oder die Adresse des Geräts). Das Zertifikat stellt das Gerät selbst aus; der Browser warnt beim ersten Besuch. Beim ersten Besuch wird ein Passwort vergeben, mindestens 8 Zeichen. Nach 30 Minuten ohne Aktivität gilt die Anmeldung nicht mehr.
+
+Passwort vergessen: per SSH anmelden und `rm /config/web/password` ausführen. Der nächste Besuch richtet ein neues ein.
+
 ## Benutzer und Freigaben
 
 `/config/ts201.conf` bearbeiten:

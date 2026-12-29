@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """The web interface of the booted system, from outside."""
+import re
 import ssl
 import subprocess
 import sys
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import pexpect
@@ -21,7 +24,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def fetch(url: str) -> tuple[int, dict, str]:
+def fetch(url: str, data: bytes | None = None,
+          headers: dict | None = None) -> tuple[int, dict, str]:
     """Status, headers and body; the certificate is self signed."""
     context = ssl.create_default_context()
     context.check_hostname = False
@@ -29,12 +33,63 @@ def fetch(url: str) -> tuple[int, dict, str]:
     opener = urllib.request.build_opener(
         urllib.request.HTTPSHandler(context=context), NoRedirect)
     try:
-        with opener.open(url, timeout=60) as response:
+        request = urllib.request.Request(url, data=data, headers=headers or {})
+        with opener.open(request, timeout=60) as response:
             return response.status, dict(response.headers), response.read().decode()
     except urllib.error.HTTPError as error:
         return error.code, dict(error.headers), error.read().decode()
     except OSError as error:
         return 0, {}, str(error)
+
+
+class Browser:
+    """Keeps the session cookie and the form token."""
+
+    def __init__(self) -> None:
+        self.cookie = ""
+        self.csrf = ""
+
+    def open(self, path: str, fields: dict | None = None) -> tuple[int, str, str]:
+        """Status, redirect target and body. With fields, a form is sent."""
+        data = None
+        if fields is not None:
+            data = urllib.parse.urlencode({"csrf": self.csrf, **fields}).encode()
+        status, headers, body = fetch(f"https://127.0.0.1:{HTTPS}{path}", data,
+                                      {"Cookie": self.cookie} if self.cookie else {})
+        if "Set-Cookie" in headers:
+            self.cookie = headers["Set-Cookie"].split(";")[0]
+        token = re.search(r'name="csrf" value="([^"]*)"', body)
+        if token:
+            self.csrf = token.group(1)
+        return status, headers.get("Location", ""), body
+
+
+PASSWORD = "geheim123"
+
+
+def login_checks(checks: Checks, guest: Guest) -> None:
+    browser = Browser()
+    status, target, _ = browser.open("/")
+    checks.check("first visit leads to the setup", (status, target) == (303, "/setup"),
+                 (status, target))
+    browser.open("/setup")
+    status, target, body = browser.open("/setup", {"password": PASSWORD, "repeat": PASSWORD})
+    checks.check("the password is set", (status, target) == (303, "/"), (status, body))
+    status, _, body = browser.open("/")
+    checks.check("and logs in", status == 200 and "Abmelden" in body, (status, body))
+    checks.expect(guest, "cat /config/web/password", r"^\$6\$")
+    checks.expect(guest, "ls -ld /config/web/password", r"^-rw------- ")
+    status, target, _ = browser.open("/logout", {})
+    checks.check("logout", (status, target) == (303, "/login"), (status, target))
+    login(checks, browser, "wrong-password", 403)
+    time.sleep(3)
+    login(checks, browser, PASSWORD, 303)
+
+
+def login(checks: Checks, browser: Browser, password: str, expected: int) -> None:
+    browser.open("/login")
+    status, _, body = browser.open("/login", {"password": password})
+    checks.check(f"login with {password!r} -> {expected}", status == expected, (status, body))
 
 
 def certificate() -> str:
@@ -52,7 +107,7 @@ def main() -> int:
     try:
         with Guest(disks, snapshot=False, forward=FORWARD) as guest:
             status, _, body = fetch(f"https://127.0.0.1:{HTTPS}/")
-            checks.check("HTTPS answers", status == 200 and "ts201" in body, (status, body))
+            checks.check("HTTPS answers", status in (200, 303), (status, body))
             status, headers, _ = fetch(f"http://127.0.0.1:{HTTP}/x")
             checks.check("HTTP redirects to HTTPS",
                          status in (301, 302)
@@ -62,11 +117,13 @@ def main() -> int:
             first = certificate()
             checks.expect(guest, "ps | grep '[l]ighttpd -f'", r"^ *\d+ www-data ")
             checks.expect(guest, "ls -ld /config/tls/key.pem", r"^-rw------- ")
+            login_checks(checks, guest)
             guest.shutdown()
         with Guest(disks, snapshot=False, forward=FORWARD) as guest:
             second = certificate()
             checks.check("the certificate is kept", first == second and "BEGIN" in first,
                          second[:80])
+            login(checks, Browser(), PASSWORD, 303)
     except (pexpect.TIMEOUT, pexpect.EOF) as error:
         checks.check("guest answers", False, type(error).__name__)
     return checks.result()
