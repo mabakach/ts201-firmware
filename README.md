@@ -84,8 +84,7 @@ SSH nur mit Schlüssel. Das System-Image enthält weder Schlüssel noch Passwör
 
 ## Lizenz
 
-GPL-3.0-or-later, siehe [LICENSE](LICENSE). Ausnahme: die Kernel-Dateien im Patch
-unter `board/ts201/patches/linux/` stehen unter GPL-2.0-only, wie der Linux-Kernel
-selbst; Herkunft steht im Patch. Die gebauten Images enthalten
-Software Dritter mit jeweils eigenen Lizenzen (`./build.sh legal-info` listet
-sie).
+GPL-2.0-only, siehe [LICENSE](LICENSE). Die Kernel-Dateien im Patch unter
+`board/ts201/patches/linux/` stammen aus einem anderen Projekt; Herkunft steht im
+Patch. Die gebauten Images enthalten Software Dritter mit jeweils eigenen
+Lizenzen (`./build.sh legal-info` listet sie).
