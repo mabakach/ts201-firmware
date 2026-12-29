@@ -1,35 +1,70 @@
 # TS-201 Firmware
 
-Neue Firmware für das QNAP TS-201 (PowerPC 603e, 128 MB RAM), gebaut mit Buildroot.
-Design: `docs/superpowers/specs/2026-12-29-ts201-firmware-design.md`.
+Neue, inoffizielle Firmware für das NAS QNAP TS-201 (PowerPC 603e, 128 MB RAM,
+16 MB Flash), gebaut mit Buildroot und Linux 6.18. Das Projekt steht in keiner
+Verbindung zu QNAP.
 
-Stand: Etappe 1. Das Image läuft in QEMU, noch nicht auf dem Gerät.
+> **Stand: noch nie auf einem Gerät gelaufen.** Das System läuft und ist in QEMU
+> geprüft. Wer es auf ein TS-201 schreibt, kann das Gerät unbrauchbar machen und
+> Daten verlieren. Es gibt keine Garantie.
+
+## Was es kann
+
+| Funktion | Stand |
+|---|---|
+| System aus nur lesbarem SquashFS, Einstellungen in `/config` | in QEMU geprüft |
+| Platten einrichten: RAID 1, RAID 0, einzeln; Platte ersetzen | in QEMU geprüft |
+| Dateifreigaben über SMB (`ksmbd`) mit Benutzern | in QEMU geprüft |
+| SSH, nur mit Schlüssel | in QEMU geprüft |
+| Überwachung der Platten | offen |
+| Weboberfläche | offen |
+| Kernel für das TS-201 (Device Tree, RAM-Boot) | gebaut, am Gerät ungeprüft |
+| Ins Flash schreiben | offen |
+
+Entwurf und Pläne liegen unter `docs/superpowers/`.
 
 ## Voraussetzungen
 
-Podman mit mindestens 8 GB RAM in der VM.
+Podman mit mindestens 8 GB RAM in der VM, rund 25 GB freier Platz.
 
 ## Bauen
 
     ./build.sh ts201_qemu_defconfig
     ./build.sh all
 
-`./build.sh all` baut `ts201-web` immer neu. Nach Änderungen an\n`board/ts201/linux.fragment`: `./build.sh linux-reconfigure all`. Fehlt danach eine\nverlangte Option in der Konfiguration, bricht der Build ab.\n\nNach einem Abbruch einfach `./build.sh all` erneut starten. Ausgabe und Downloads
-liegen in den Volumes `ts201-output` und `ts201-dl`.
+Der erste Lauf baut auch die Toolchain und dauert lange. Ausgabe und Downloads
+liegen in den Volumes `ts201-output` und `ts201-dl`; ein `podman volume prune`
+löscht sie.
 
+`./build.sh all` baut `ts201-web` immer neu. Nach Änderungen an
+`board/ts201/linux.fragment`: `./build.sh linux-reconfigure all`. Fehlt danach
+eine verlangte Option in der Konfiguration, bricht der Build ab.
 `./build.sh shell` öffnet eine Shell im Build-Container.
 
 ## Testen
 
-    tests/test.sh              # Konfiguration, 603e-Prüfung, Systemtest in QEMU
+    tests/test.sh              # Konfiguration, Unit-Tests, Systemtests in QEMU
     sh tests/test_build_sh.sh  # Build-Skript
 
-Kein QEMU-Board startet den Kernel auf einem 603e. Der Systemtest läuft darum auf
-einer emulierten CPU 750. `tests/cpu_603e.py` führt alle Programme des Images mit
-`qemu-ppc -cpu 603e` aus. QEMU kennt für 603e und 750 dieselben Programmbefehle;
-der Kernel auf dem 603e ist erst am Gerät geprüft.
-
+Kein QEMU-Board startet den Kernel auf einem 603e. Die Systemtests laufen darum
+auf einer emulierten CPU 750. `tests/cpu_603e.py` führt alle Programme des Images
+mit `qemu-ppc -cpu 603e` aus. Der Kernel auf dem 603e ist erst am Gerät prüfbar.
 QEMU bildet das TS-201 nicht nach.
+
+## Bedienen
+
+Platten (löscht Daten, darum nur mit `--erase`):
+
+    ts201-web storage list
+    ts201-web storage create --mode raid1 --erase sda sdb
+    ts201-web storage replace --erase 1 sdb
+    ts201-web storage destroy --erase 1
+
+Benutzer und Freigaben stehen in `/config/ts201.conf`, siehe
+[docs/konfiguration.md](docs/konfiguration.md). Danach:
+
+    ts201-web apply
+    echo 'geheim' | ts201-web passwd anna
 
 ## Image für das Gerät (RAM-Boot)
 
@@ -41,6 +76,16 @@ QEMU bildet das TS-201 nicht nach.
     ./build.sh run cat /output/images/cuImage.ts201 > local/cuImage.ts201
     unset TS201_OUTPUT
 
+Dieses Image enthält den erzeugten öffentlichen Schlüssel.
+
 ## Zugang
 
-SSH nur mit Schlüssel. Das Image enthält keinen Schlüssel.
+SSH nur mit Schlüssel. Das System-Image enthält weder Schlüssel noch Passwörter.
+
+## Lizenz
+
+GPL-3.0-or-later, siehe [LICENSE](LICENSE). Ausnahme: die Kernel-Dateien im Patch
+unter `board/ts201/patches/linux/` stehen unter GPL-2.0-only, wie der Linux-Kernel
+selbst; Herkunft steht im Patch. Die gebauten Images enthalten
+Software Dritter mit jeweils eigenen Lizenzen (`./build.sh legal-info` listet
+sie).
