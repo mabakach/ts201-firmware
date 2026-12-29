@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """ts201-web storage on two empty disks, and one with foreign data."""
+import re
 import subprocess
 import sys
+import time
 
 import pexpect
 
@@ -11,6 +13,7 @@ ROOT = f"{IMAGES}/rootfs.squashfs"
 MKFS = "/output/host/sbin/mkfs.ext4"
 STORAGE = "ts201-web storage"
 GROW = 2048  # MiB
+RESYNC_PATIENCE = 900  # seconds
 
 
 def ext4(path: str, label: str, megabytes: int) -> str:
@@ -30,12 +33,15 @@ def status(checks: Checks, guest: Guest, cmd: str, expected: int) -> None:
 
 
 def wait_clean(checks: Checks, guest: Guest, volume: int) -> None:
-    code, output = guest.run(
-        f"i=0; until {STORAGE} list | grep -q '^vol{volume} .* clean'; do "
-        "i=$((i+1)); [ $i -lt 250 ] || break; sleep 1; done; "
-        f"{STORAGE} list")
-    checks.check(f"vol{volume} becomes clean",
-                 f"vol{volume} raid1" in output and "clean" in output, output)
+    # A resync takes minutes on a loaded host: poll in short commands, so that
+    # no single one runs into the console timeout.
+    deadline = time.monotonic() + RESYNC_PATIENCE
+    while True:
+        code, output = guest.run(f"sleep 5; {STORAGE} list")
+        clean = re.search(rf"^vol{volume} raid1 clean", output, re.M) is not None
+        if clean or time.monotonic() > deadline:
+            break
+    checks.check(f"vol{volume} becomes clean", clean, output)
 
 
 def main() -> int:
