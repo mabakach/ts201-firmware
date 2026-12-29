@@ -100,9 +100,20 @@ Quellen: <https://wiki.netbsd.org/ports/sandpoint/instqnap/>,
 - Platten einrichten (RAID 1, RAID 0, Einzelplatten), Platte tauschen und
   Verbund wiederherstellen, Volume löschen. Löschen nur mit ausdrücklicher Bestätigung.
 - Status von RAID, Platten (SMART) und Speicherplatz.
-- Netzwerk (DHCP oder feste Adresse), Hostname, Zeit.
+- Netzwerk (DHCP oder feste Adresse, Rückfalladresse), Hostname, Zeit.
 - SSH ein- und ausschalten, öffentliche Schlüssel hinterlegen (Anmeldung nur mit Schlüssel).
 - Neustart und Herunterfahren.
+
+### Netzwerk
+
+- Vorgabe: DHCP. Kommt keine Adresse zustande, gilt die Rückfalladresse
+  `192.168.1.20/24`, Gateway `192.168.1.1`, DNS `192.168.1.1 9.9.9.9`. DHCP wird
+  weiter versucht; eine spätere Zusage ersetzt die Rückfalladresse.
+- Vorgabe für den Hostnamen: `ts201`.
+- Das Gerät meldet sich per mDNS als `<hostname>.local` mit seinen Diensten
+  (SMB, HTTPS, SSH).
+- IP-Einstellungen und Hostname sind in der Oberfläche änderbar. Wird eine
+  Änderung nicht bestätigt, gilt wieder die vorige.
 
 Später: Firmware-Update über die Oberfläche, E-Mail-Alarm, USB-Kopiertaste,
 Platten-Standby.
