@@ -1,0 +1,30 @@
+#!/bin/sh
+# Called by udhcpc's default.script. Without a DHCP server the device takes the
+# fallback address of ts201-web; a later lease replaces it.
+FALLBACK=${TS201_FALLBACK_FILE:-/run/ts201/fallback}
+[ -f "$FALLBACK" ] || exit 0
+. "$FALLBACK"
+label=$interface:fb
+
+case $1 in
+    leasefail|nak)
+        # udhcpc calls this after every round without an answer.
+        [ -n "$(ip -4 addr show dev "$interface")" ] && exit 0
+        if ! ${ARPING:-arping} -D -q -c 2 -I "$interface" "$ADDRESS"; then
+            logger -t network "fallback address in use: $ADDRESS"
+            exit 0
+        fi
+        ip addr add "$ADDRESS/$PREFIX" broadcast + dev "$interface" label "$label"
+        ip route add default via "$GATEWAY" dev "$interface"
+        for server in $DNS; do
+            echo "nameserver $server # $interface"
+        done >> /etc/resolv.conf
+        ;;
+    bound|renew)
+        [ -n "$(ip -4 addr show dev "$interface" label "$label")" ] || exit 0
+        # The leased address may be in the same subnet, as a second address of
+        # it. Without this the kernel removes it together with the first one.
+        echo 1 > "/proc/sys/net/ipv4/conf/$interface/promote_secondaries"
+        ip addr del "$ADDRESS/$PREFIX" dev "$interface" label "$label"
+        ;;
+esac

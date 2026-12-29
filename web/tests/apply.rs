@@ -4,6 +4,11 @@ use std::path::{Path, PathBuf};
 
 use ts201_web::apply::{apply, prune_passwords};
 
+/// What the build was given, or the default (local/network.conf).
+fn built(value: Option<&'static str>, default: &'static str) -> &'static str {
+    value.filter(|v| !v.is_empty()).unwrap_or(default)
+}
+
 const CONFIG: &str = "hostname = box
 [ssh]
 key = ssh-ed25519 AAAA one
@@ -67,7 +72,10 @@ fn shares_accounts_and_keys_are_written() {
     assert!(passwd.contains("\nanna:x:1000:1000::/dev/null:/bin/false\n"));
     assert!(read(&root, "group").contains("\nnas:x:500:\n"));
     assert_eq!(read(&root, "hostname"), "box\n");
-    assert!(read(&root, "interfaces").contains("iface eth0 inet dhcp"));
+    let interfaces = read(&root, "interfaces");
+    for line in ["iface eth0 inet manual", "udhcpc -i eth0 ", "-x hostname:box", "ip addr flush dev eth0"] {
+        assert!(interfaces.contains(line), "{line} in {interfaces}");
+    }
     assert_eq!(read(&root, "authorized_keys"), "ssh-ed25519 AAAA one\nssh-rsa BBBB by-hand\n");
     assert!(root.join("run/ts201/ssh-enabled").exists());
 }
@@ -126,4 +134,29 @@ fn outputs_are_replaced_not_rewritten() {
 fn passwords_of_removed_users_are_dropped() {
     let db = "anna:aaaa\nold:bbbb\n";
     assert_eq!(prune_passwords(db, &["anna"]), "anna:aaaa\n");
+}
+
+#[test]
+fn dhcp_writes_the_fallback_for_the_hook() {
+    let (root, file) = root("fallback", "");
+    apply(&file, &root).unwrap();
+    let (address, prefix) = built(option_env!("TS201_FALLBACK_ADDRESS"), "192.168.1.50/24")
+        .split_once('/')
+        .unwrap();
+    let expected = format!(
+        "ADDRESS={address}\nPREFIX={prefix}\nGATEWAY={}\nDNS=\"{}\"\n",
+        built(option_env!("TS201_FALLBACK_GATEWAY"), "192.168.1.1"),
+        built(option_env!("TS201_FALLBACK_DNS"), "192.168.1.1 9.9.9.9"),
+    );
+    assert_eq!(read(&root, "fallback"), expected);
+
+    // A changed fallback must restart the network, so it shows in interfaces.
+    let before = read(&root, "interfaces");
+    fs::write(&file, "[network]\naddress = 10.0.0.5/8\n").unwrap();
+    apply(&file, &root).unwrap();
+    assert_ne!(read(&root, "interfaces"), before);
+
+    fs::write(&file, "[network]\nmode = static\naddress = 10.0.0.2/8\ngateway = 10.0.0.1\n").unwrap();
+    apply(&file, &root).unwrap();
+    assert!(!root.join("run/ts201/fallback").exists());
 }

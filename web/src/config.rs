@@ -14,8 +14,17 @@ pub struct Config {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Network {
-    Dhcp,
-    Static { address: Ipv4Addr, prefix: u8, gateway: Ipv4Addr, dns: Vec<Ipv4Addr> },
+    /// The fallback is used while no DHCP server answers.
+    Dhcp { fallback: Address },
+    Static(Address),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Address {
+    pub address: Ipv4Addr,
+    pub prefix: u8,
+    pub gateway: Ipv4Addr,
+    pub dns: Vec<Ipv4Addr>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +61,10 @@ const RESERVED_USERS: [&str; 11] = [
 /// Section names with a meaning of their own in the SMB server.
 const RESERVED_SHARES: [&str; 4] = ["root", "nas", "global", "homes"];
 const UIDS: std::ops::RangeInclusive<u32> = 1000..=60000;
+/// Set when the image is built (local/network.conf), checked by build.rs.
+const FALLBACK_ADDRESS: Option<&str> = option_env!("TS201_FALLBACK_ADDRESS");
+const FALLBACK_GATEWAY: Option<&str> = option_env!("TS201_FALLBACK_GATEWAY");
+const FALLBACK_DNS: Option<&str> = option_env!("TS201_FALLBACK_DNS");
 
 #[derive(Clone, Copy)]
 enum Section {
@@ -64,7 +77,7 @@ enum Section {
 }
 
 #[derive(Default)]
-struct StaticNetwork {
+struct NetworkKeys {
     mode: Option<(bool, usize)>,
     address: Option<Option<(Ipv4Addr, u8)>>,
     gateway: Option<Option<Ipv4Addr>>,
@@ -96,6 +109,20 @@ fn address_with_prefix(text: &str) -> Option<(Ipv4Addr, u8)> {
     Some((address.parse().ok()?, prefix))
 }
 
+/// The fallback address of this image.
+pub fn default_address() -> Address {
+    let built = |value: Option<&'static str>, default| value.filter(|v| !v.is_empty()).unwrap_or(default);
+    let (address, prefix) = address_with_prefix(built(FALLBACK_ADDRESS, "192.168.1.50/24"))
+        .expect("checked by build.rs");
+    let parse = |text: &str| text.parse().expect("checked by build.rs");
+    Address {
+        address,
+        prefix,
+        gateway: parse(built(FALLBACK_GATEWAY, "192.168.1.1")),
+        dns: built(FALLBACK_DNS, "192.168.1.1 9.9.9.9").split_whitespace().map(parse).collect(),
+    }
+}
+
 fn names(list: &str) -> Vec<String> {
     list.split([' ', ',', '\t']).filter(|w| !w.is_empty()).map(String::from).collect()
 }
@@ -103,13 +130,13 @@ fn names(list: &str) -> Vec<String> {
 pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
     let mut config = Config {
         hostname: "ts201".into(),
-        network: Network::Dhcp,
+        network: Network::Dhcp { fallback: default_address() },
         ssh: Ssh { enabled: true, keys: Vec::new() },
         users: Vec::new(),
         shares: Vec::new(),
     };
     let mut errors = Vec::new();
-    let mut network = StaticNetwork::default();
+    let mut network = NetworkKeys::default();
     // Per user: line of the section, whether a uid line was seen.
     let mut user_lines: Vec<(usize, bool)> = Vec::new();
     // Names used in rw and ro, checked once all users are known.
@@ -254,16 +281,30 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
             errors.push(Error { line, message: format!("unknown user: {name}") });
         }
     }
+    let is_static = matches!(network.mode, Some((true, _)));
     if let Some((true, line)) = network.mode {
         if network.address.is_none() || network.gateway.is_none() {
             let message = "static needs address and gateway".into();
             errors.push(Error { line, message });
-        } else if let (Some(Some((address, prefix))), Some(Some(gateway))) =
-            (network.address, network.gateway)
-        {
-            config.network = Network::Static { address, prefix, gateway, dns: network.dns };
         }
     }
+    // What the file does not say comes from the default; a fixed address has no
+    // default name servers.
+    let mut chosen = default_address();
+    if let Some(Some((address, prefix))) = network.address {
+        (chosen.address, chosen.prefix) = (address, prefix);
+    }
+    if let Some(Some(gateway)) = network.gateway {
+        chosen.gateway = gateway;
+    }
+    if is_static || !network.dns.is_empty() {
+        chosen.dns = network.dns;
+    }
+    config.network = if is_static {
+        Network::Static(chosen)
+    } else {
+        Network::Dhcp { fallback: chosen }
+    };
 
     if errors.is_empty() {
         Ok(config)
@@ -276,17 +317,23 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
 /// The inverse of parse.
 pub fn serialize(config: &Config) -> String {
     let mut lines = vec![format!("hostname = {}", config.hostname), "[network]".into()];
-    match &config.network {
-        Network::Dhcp => lines.push("mode = dhcp".into()),
-        Network::Static { address, prefix, gateway, dns } => {
-            lines.push("mode = static".into());
-            lines.push(format!("address = {address}/{prefix}"));
-            lines.push(format!("gateway = {gateway}"));
-            if !dns.is_empty() {
-                let list: Vec<String> = dns.iter().map(Ipv4Addr::to_string).collect();
-                lines.push(format!("dns = {}", list.join(" ")));
-            }
-        }
+    // Only what differs from the default is written for a fallback: the file
+    // must not freeze the values of one image.
+    let (mode, set, default) = match &config.network {
+        Network::Dhcp { fallback } => ("dhcp", fallback, Some(default_address())),
+        Network::Static(address) => ("static", address, None),
+    };
+    let default = default.as_ref();
+    lines.push(format!("mode = {mode}"));
+    if default.is_none_or(|d| (d.address, d.prefix) != (set.address, set.prefix)) {
+        lines.push(format!("address = {}/{}", set.address, set.prefix));
+    }
+    if default.is_none_or(|d| d.gateway != set.gateway) {
+        lines.push(format!("gateway = {}", set.gateway));
+    }
+    if default.is_none_or(|d| d.dns != set.dns) && !set.dns.is_empty() {
+        let list: Vec<String> = set.dns.iter().map(Ipv4Addr::to_string).collect();
+        lines.push(format!("dns = {}", list.join(" ")));
     }
     lines.push("[ssh]".into());
     lines.push(format!("enabled = {}", if config.ssh.enabled { "yes" } else { "no" }));

@@ -32,9 +32,9 @@ Exit-Code: 0 erledigt, 1 fehlgeschlagen, 2 ungültiger Aufruf, 3 Platte in Benut
 
 ## Netzwerk und Rückfalladresse
 
-> **Noch nicht umgesetzt.** Heute gilt ohne feste Adresse nur DHCP. Die Rückfalladresse und mDNS sind geplant ([Plan](../superpowers/plans/2026-12-29-web-interface.md)).
+> In QEMU geprüft, noch nicht am Gerät. mDNS und die Weboberfläche sind geplant ([Plan](../superpowers/plans/2026-12-29-web-interface.md)).
 
-Vorgabe ist DHCP, der Hostname ist `ts201`. Bekommt das Gerät keine Adresse, gilt:
+Vorgabe ist DHCP, der Hostname ist `ts201`. Bekommt das Gerät keine Adresse, fragt es weiter und gilt so lange:
 
 | Einstellung | Wert |
 |---|---|
@@ -49,6 +49,8 @@ TS201_FALLBACK_ADDRESS=192.168.5.50/24
 TS201_FALLBACK_GATEWAY=192.168.5.1
 TS201_FALLBACK_DNS="192.168.5.1 9.9.9.9"
 ```
+
+Ist die Rückfalladresse schon vergeben, übernimmt das Gerät sie nicht und schreibt `fallback address in use` ins Protokoll. Für ein einzelnes Gerät lassen sich die Werte auch in `/config/ts201.conf` ändern ([Konfiguration](../konfiguration.md)).
 
 **Die Vorgabe passt nur zum Netz `192.168.1.0/24`.** Wer ein anderes Netz hat, ändert sie nach der ersten Anmeldung. Vor der Installation prüfen:
 

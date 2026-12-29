@@ -7,7 +7,7 @@ use std::os::unix::fs::{chown, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::Command;
 
-use crate::config::{self, Config, Network};
+use crate::config::{self, Address, Config, Network};
 
 /// The account all file access uses.
 const NAS_UID: u32 = 500;
@@ -117,8 +117,18 @@ fn netmask(prefix: u8) -> Ipv4Addr {
 fn interfaces(config: &Config) -> String {
     let mut text = String::from("auto lo\niface lo inet loopback\n\nauto eth0\n");
     match &config.network {
-        Network::Dhcp => text.push_str("iface eth0 inet dhcp\n  wait-delay 15\n"),
-        Network::Static { address, prefix, gateway, dns } => {
+        // udhcpc is started here and not by ifupdown, which would give up after
+        // one round. The comment makes a changed fallback restart the network.
+        Network::Dhcp { fallback } => text.push_str(&format!(
+            "# fallback {}\n\
+             iface eth0 inet manual\n  wait-delay 15\n  \
+             up udhcpc -i eth0 -p /run/udhcpc.eth0.pid -t3 -T3 -A30 -b -R \
+             -O search -O staticroutes -x hostname:{}\n  \
+             down kill $(cat /run/udhcpc.eth0.pid) 2>/dev/null; ip addr flush dev eth0\n",
+            fallback_file(fallback).replace('\n', " "),
+            config.hostname,
+        )),
+        Network::Static(Address { address, prefix, gateway, dns }) => {
             text.push_str(&format!(
                 "iface eth0 inet static\n  wait-delay 15\n  address {address}\n  \
                  netmask {}\n  gateway {gateway}\n",
@@ -131,10 +141,22 @@ fn interfaces(config: &Config) -> String {
                     lines.join("' '")
                 ));
             }
+            text.push_str(&format!("  hostname {}\n", config.hostname));
         }
     }
-    text.push_str(&format!("  hostname {}\n", config.hostname));
     text
+}
+
+/// Read by the udhcpc hook 50-fallback.
+fn fallback_file(fallback: &Address) -> String {
+    let dns: Vec<String> = fallback.dns.iter().map(Ipv4Addr::to_string).collect();
+    format!(
+        "ADDRESS={}\nPREFIX={}\nGATEWAY={}\nDNS=\"{}\"\n",
+        fallback.address,
+        fallback.prefix,
+        fallback.gateway,
+        dns.join(" ")
+    )
 }
 
 fn outputs(config: &Config, root: &Path) -> Result<(Vec<Output>, Vec<String>), String> {
@@ -159,7 +181,7 @@ fn outputs(config: &Config, root: &Path) -> Result<(Vec<Output>, Vec<String>), S
     let mut warnings = Vec::new();
     let smb = smb_conf(config, root, &mut warnings)?;
     let file = |name, mode, content| Output { name, mode, content };
-    let outputs = vec![
+    let mut outputs = vec![
         file("passwd", 0o644, passwd),
         file("group", 0o644, group),
         file("ksmbd.conf", 0o644, smb),
@@ -167,6 +189,9 @@ fn outputs(config: &Config, root: &Path) -> Result<(Vec<Output>, Vec<String>), S
         file("interfaces", 0o644, interfaces(config)),
         file("authorized_keys", 0o600, keys),
     ];
+    if let Network::Dhcp { fallback } = &config.network {
+        outputs.push(file("fallback", 0o644, fallback_file(fallback)));
+    }
     Ok((outputs, warnings))
 }
 
@@ -175,6 +200,10 @@ fn write_all(config: &Config, root: &Path, outputs: &[Output]) -> Result<(), Str
     fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
     for output in outputs {
         replace_file(&directory.join(output.name), output.mode, &output.content)?;
+    }
+    let fallback = directory.join("fallback");
+    if matches!(config.network, Network::Static(_)) && fallback.exists() {
+        fs::remove_file(&fallback).map_err(|e| e.to_string())?;
     }
     let flag = directory.join("ssh-enabled");
     if config.ssh.enabled {

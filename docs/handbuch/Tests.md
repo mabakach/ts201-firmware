@@ -14,8 +14,11 @@ Bricht beim ersten fehlgeschlagenen Schritt ab.
 | `scripts/check-config.sh kernel` | alle verlangten Buildroot- und Kernel-Optionen sind gesetzt |
 | `tests/cpu_603e.py` | alle Programme des Images laufen mit `qemu-ppc -cpu 603e` |
 | `tests/test_image_size.py` | SquashFS höchstens 12 MB |
+| `tests/test_qemu_console.py` | der Testaufbau übersteht eine stehende serielle Ausgabe |
 | `tests/qemu_smoke.py` | Start, Grundfunktionen, SSH nur mit Schlüssel, kein NFS |
 | `cargo test` (im Container) | Platteninventar, Konfigurationsparser, erzeugte Dienstdateien |
+| `tests/test_fallback_check.sh` | ungültige Rückfallwerte brechen den Bau ab |
+| `tests/qemu_network.py` | Rückfalladresse ohne DHCP, Ablösung durch eine spätere Zusage, vergebene Adresse |
 | `tests/qemu_boot.py` | nur lesbares Root, `/config` bleibt über Neustarts |
 | `tests/qemu_persist.py` | SSH-Host-Schlüssel und Anmeldeschlüssel bleiben |
 | `tests/qemu_disks.py` | RAID 1/0 und Einzelplatten, Ausfall und Ersatz, fremde Platten unverändert |

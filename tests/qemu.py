@@ -18,22 +18,28 @@ class Guest:
 
     disks are attached as IDE disks in the given order (sda, sdb, ...); root is
     the kernel's root= argument. With snapshot=False writes stay in the files.
+    network is QEMU's network backend: "user" has a DHCP server, "hubport,hubid=0"
+    has nothing on the wire. capture names a pcap file of the traffic.
     """
 
     def __init__(self, disks: list[str], root: str = "/dev/sda",
                  snapshot: bool = True, append: str = "",
-                 forward: tuple[str, ...] = ()):
+                 forward: tuple[str, ...] = (), network: str = "user",
+                 capture: str | None = None):
         # No QEMU machine boots this kernel on a 603e, so the system test uses
         # a 750. tests/cpu_603e.py checks the programs.
-        network = "user,model=rtl8139," + ",".join(
-            [f"hostfwd=tcp:127.0.0.1:{SSH_PORT}-:22", *forward])
+        nic = [network, "id=net0", "model=rtl8139"]
+        if network == "user":
+            nic += [f"hostfwd=tcp:127.0.0.1:{SSH_PORT}-:22", *forward]
         args = [
             "-M", "g3beige", "-cpu", "750", "-m", "128",
             "-nographic", "-vga", "none", "-no-reboot",
             "-kernel", f"{IMAGES}/vmlinux",
             "-append", f"console=ttyS0 rootwait root={root} {append}".strip(),
-            "-nic", network,
+            "-nic", ",".join(nic),
         ]
+        if capture:
+            args += ["-object", f"filter-dump,id=dump,netdev=net0,file={capture}"]
         for index, disk in enumerate(disks):
             args += ["-drive",
                      f"file={disk},format=raw,if=ide,index={index}"]

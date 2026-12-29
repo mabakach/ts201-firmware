@@ -58,4 +58,18 @@ grep -q -- "-v probe:/output" "$FAKE_LOG" ||
 grep -q -- "-v ts201-output:/output" "$FAKE_LOG" &&
     { echo "FAIL: default volume used despite TS201_OUTPUT"; exit 1; }
 
+# local/network.conf sets the fallback address of the image. A copy of build.sh
+# keeps the real file out of the test.
+mkdir -p "$fake/repo/local"
+cp build.sh "$fake/repo/"
+printf '%s\n' 'TS201_FALLBACK_ADDRESS=10.1.2.3/24' 'TS201_FALLBACK_DNS="10.1.2.1 9.9.9.9"' \
+    > "$fake/repo/local/network.conf"
+: > "$FAKE_LOG"
+env -u TS201_FALLBACK_ADDRESS -u TS201_FALLBACK_GATEWAY -u TS201_FALLBACK_DNS \
+    PATH="$fake:$PATH" "$fake/repo/build.sh" all >/dev/null 2>&1
+grep -q -- "-e TS201_FALLBACK_ADDRESS=10.1.2.3/24 " "$FAKE_LOG" ||
+    { echo "FAIL: fallback address not passed to the container"; exit 1; }
+grep -q -- "-e TS201_FALLBACK_DNS=10.1.2.1 9.9.9.9 " "$FAKE_LOG" ||
+    { echo "FAIL: fallback DNS not passed to the container"; exit 1; }
+
 echo PASS

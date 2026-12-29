@@ -27,6 +27,10 @@ Eine dritte Konfiguration fürs Flash des Geräts gibt es noch nicht.
 
 Die beiden Aufrufe müssen getrennt sein. Der erste Bau erzeugt auch die Toolchain und dauert lange.
 
+## Rückfalladresse
+
+Vor dem Bau lässt sich die Adresse festlegen, die ohne DHCP gilt: `local/network.conf` (nicht im Git), Zeilen `TS201_FALLBACK_ADDRESS`, `TS201_FALLBACK_GATEWAY`, `TS201_FALLBACK_DNS`. Format und Vorgaben: [Bedienung](Bedienung.md#netzwerk-und-rückfalladresse). Ein ungültiger Wert bricht den Bau ab.
+
 ## Image für das Gerät
 
     scripts/make-device-key.sh      # SSH-Schlüssel in local/, nie im Git
@@ -51,6 +55,7 @@ Dieses Image enthält den erzeugten **öffentlichen** Schlüssel. Es ist damit p
 |---|---|---|
 | `TS201_OUTPUT` | Name des Ausgabe-Volumes | `ts201-output` |
 | `TS201_MIN_MEM_BYTES` | verlangter Speicher der VM | `7500000000` |
+| `TS201_FALLBACK_*` | Rückfalladresse, siehe oben | `local/network.conf` |
 
 Ausgaben liegen im Volume `ts201-output` (bzw. `TS201_OUTPUT`), Downloads in `ts201-dl`. **`podman volume prune` löscht beide**, wenn gerade kein Container läuft.
 

@@ -9,7 +9,9 @@ python3 tests/test_check_defconfig.py
 ./build.sh run python3 /src/tests/test_qemu_console.py
 ./build.sh run python3 /src/tests/qemu_smoke.py
 ./build.sh run sh -c 'PATH=/output/host/bin:$PATH CARGO_HOME=/tmp/cargo cargo test --quiet --offline --locked --manifest-path /src/web/Cargo.toml --target-dir /tmp/target'
+./build.sh run sh /src/tests/test_fallback_check.sh
 ./build.sh run python3 /src/tests/qemu_boot.py
+./build.sh run python3 /src/tests/qemu_network.py
 ./build.sh run python3 /src/tests/qemu_persist.py
 ./build.sh run python3 /src/tests/qemu_disks.py
 ./build.sh run python3 /src/tests/qemu_services.py

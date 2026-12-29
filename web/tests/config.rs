@@ -1,6 +1,11 @@
 use std::net::Ipv4Addr;
 
-use ts201_web::config::{parse, serialize, Network};
+use ts201_web::config::{default_address, parse, serialize, Address, Network};
+
+/// What the build was given, or the default (local/network.conf).
+fn built(value: Option<&'static str>, default: &'static str) -> &'static str {
+    value.filter(|v| !v.is_empty()).unwrap_or(default)
+}
 
 const EXAMPLE: &str = "hostname = nas
 [network]
@@ -19,7 +24,7 @@ rw = anna
 fn reads_the_example_and_writes_it_back() {
     let config = parse(EXAMPLE).unwrap();
     assert_eq!(config.hostname, "nas");
-    assert_eq!(config.network, Network::Dhcp);
+    assert_eq!(config.network, Network::Dhcp { fallback: default_address() });
     assert!(config.ssh.enabled);
     assert_eq!(config.ssh.keys, ["ssh-ed25519 AAAA... marc"]);
     assert_eq!((config.users[0].name.as_str(), config.users[0].uid), ("anna", 1000));
@@ -39,12 +44,12 @@ fn static_network_and_disabled_ssh_survive_a_round_trip() {
     let config = parse(text).unwrap();
     assert_eq!(
         config.network,
-        Network::Static {
+        Network::Static(Address {
             address: Ipv4Addr::new(192, 168, 1, 20),
             prefix: 24,
             gateway: Ipv4Addr::new(192, 168, 1, 1),
             dns: vec![Ipv4Addr::new(192, 168, 1, 1), Ipv4Addr::new(9, 9, 9, 9)],
-        }
+        })
     );
     assert!(!config.ssh.enabled);
     assert_eq!(parse(&serialize(&config)), Ok(config));
@@ -54,7 +59,6 @@ fn static_network_and_disabled_ssh_survive_a_round_trip() {
 fn an_empty_file_gives_the_defaults() {
     let config = parse("").unwrap();
     assert_eq!(config.hostname, "ts201");
-    assert_eq!(config.network, Network::Dhcp);
     assert!(config.ssh.enabled);
     assert!(config.ssh.keys.is_empty() && config.users.is_empty() && config.shares.is_empty());
 }
@@ -114,4 +118,33 @@ fn reports_every_error() {
     let errors = parse("colour = blue\n[user root]\nuid = 5\n").unwrap_err();
     let lines: Vec<usize> = errors.iter().map(|e| e.line).collect();
     assert_eq!(lines, [1, 2, 3], "{errors:?}");
+}
+
+#[test]
+fn dhcp_falls_back_to_the_default_address() {
+    let Network::Dhcp { fallback } = parse("").unwrap().network else { panic!() };
+    assert_eq!(fallback, default_address());
+    let address = format!("{}/{}", fallback.address, fallback.prefix);
+    assert_eq!(address, built(option_env!("TS201_FALLBACK_ADDRESS"), "192.168.1.50/24"));
+    assert_eq!(fallback.gateway.to_string(),
+               built(option_env!("TS201_FALLBACK_GATEWAY"), "192.168.1.1"));
+    let dns: Vec<String> = fallback.dns.iter().map(Ipv4Addr::to_string).collect();
+    assert_eq!(dns.join(" "), built(option_env!("TS201_FALLBACK_DNS"), "192.168.1.1 9.9.9.9"));
+}
+
+#[test]
+fn the_fallback_can_be_changed() {
+    let config = parse("[network]\nmode = dhcp\naddress = 10.0.0.5/8\n").unwrap();
+    let Network::Dhcp { fallback } = &config.network else { panic!() };
+    assert_eq!(fallback.address.to_string(), "10.0.0.5");
+    assert_eq!(fallback.prefix, 8);
+    assert_eq!(fallback.gateway, default_address().gateway);
+    assert_eq!(parse(&serialize(&config)).unwrap(), config);
+}
+
+/// A default written to the file would outlive an image with another one.
+#[test]
+fn the_default_fallback_is_not_written_to_the_file() {
+    let text = serialize(&parse("").unwrap());
+    assert!(!text.contains("address") && !text.contains("gateway") && !text.contains("dns"), "{text}");
 }

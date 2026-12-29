@@ -17,11 +17,17 @@ fi
 
 podman build --quiet -t ts201-build -f "$repo/build/Containerfile" "$repo/build" >/dev/null
 
+# Fallback address of the image, see docs/handbuch/Image-bauen.md.
+[ -f "$repo/local/network.conf" ] && . "$repo/local/network.conf"
+
 tty=
 [ -t 0 ] && [ -t 1 ] && tty=-t
 
 run() {
     podman run --rm -i $tty \
+        -e TS201_FALLBACK_ADDRESS="${TS201_FALLBACK_ADDRESS-}" \
+        -e TS201_FALLBACK_GATEWAY="${TS201_FALLBACK_GATEWAY-}" \
+        -e TS201_FALLBACK_DNS="${TS201_FALLBACK_DNS-}" \
         -v "$repo":/src:ro \
         -v "${TS201_OUTPUT:-ts201-output}":/output \
         -v ts201-dl:/dl \

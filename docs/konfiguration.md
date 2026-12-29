@@ -29,14 +29,18 @@ rw = anna
 |---|---|---|---|
 | (am Anfang) | `hostname` | Buchstaben, Ziffern, `-`; höchstens 63 | `ts201` |
 | `[network]` | `mode` | `dhcp`, `static` | `dhcp` |
-| | `address` | `a.b.c.d/1..32`, nötig bei `static` | |
-| | `gateway` | IPv4-Adresse, nötig bei `static` | |
-| | `dns` | IPv4-Adressen, mit Leerzeichen getrennt | keine |
+| | `address` | `a.b.c.d/1..32`, nötig bei `static` | bei `dhcp`: Rückfalladresse |
+| | `gateway` | IPv4-Adresse, nötig bei `static` | bei `dhcp`: Rückfall-Gateway |
+| | `dns` | IPv4-Adressen, mit Leerzeichen getrennt | bei `dhcp`: Rückfall-DNS, sonst keine |
 | `[ssh]` | `enabled` | `yes`, `no` | `yes` |
 | | `key` | `ssh-ed25519 …` oder `ssh-rsa …`, mehrfach möglich | keine |
 | `[user NAME]` | `uid` | 1000 bis 60000, eindeutig, nötig | |
 | `[share NAME]` | `volume` | `1`, `2` | `1` |
 | | `rw`, `ro` | Namen vorhandener Benutzer | niemand |
+
+Bei `mode = dhcp` gelten `address`, `gateway` und `dns` nur, solange kein
+DHCP-Server antwortet. Fehlen sie, gelten die Werte des Images
+([Bedienung](handbuch/Bedienung.md#netzwerk-und-rückfalladresse)).
 
 Namen von Benutzern und Freigaben: Kleinbuchstabe, dann Kleinbuchstaben,
 Ziffern, `_` oder `-`, höchstens 32 Zeichen. Gesperrt sind die Konten des
