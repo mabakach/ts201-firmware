@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Boot the built image in QEMU and check it from the serial console."""
 import re
+import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 import pexpect
 
@@ -13,7 +16,7 @@ QEMU = [
     "-kernel", "/output/images/vmlinux",
     "-drive", "file=/output/images/rootfs.ext2,format=raw",
     "-append", "console=ttyS0 rootwait root=/dev/sda",
-    "-nic", "user,model=rtl8139",
+    "-nic", "user,model=rtl8139,hostfwd=tcp:127.0.0.1:2222-:22",
 ]
 PROMPT = "__TS201__# "
 TIMEOUT = 300
@@ -58,6 +61,41 @@ def run(cmd: str) -> tuple[int, str]:
     return status, output
 
 
+def ssh(*options: str, command: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["ssh", "-p", "2222", "-o", "StrictHostKeyChecking=no",
+         "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
+         "-o", "BatchMode=yes", *options, "root@127.0.0.1", command],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+
+
+def check_ssh() -> int:
+    """Check key-only SSH login and return the number of failed checks."""
+    failed = 0
+    with tempfile.TemporaryDirectory() as directory:
+        key = Path(directory, "key")
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "",
+                        "-f", str(key)], check=True)
+        public = key.with_suffix(".pub").read_text().strip()
+        # A throwaway key, placed at run time: the image holds none.
+        run("mkdir -p /root/.ssh && chmod 700 /root/.ssh && "
+            f"echo '{public}' > /root/.ssh/authorized_keys")
+
+        login = ssh("-i", str(key), command="uname -m")
+        ok = login.stdout.strip() == "ppc"
+        failed += not ok
+        print(f"{'PASS' if ok else 'FAIL'}: ssh with key -> "
+              f"{login.stdout.strip() or login.stderr.strip()!r}")
+
+        denied = ssh("-o", "PubkeyAuthentication=no", command="true")
+        ok = (denied.returncode != 0
+              and "Permission denied (publickey)." in denied.stderr)
+        failed += not ok
+        print(f"{'PASS' if ok else 'FAIL'}: ssh without key -> "
+              f"{denied.stderr.strip()!r} (rc={denied.returncode})")
+    return failed
+
+
 def main() -> int:
     failed = 0
     try:
@@ -67,7 +105,8 @@ def main() -> int:
             ok = re.search(pattern, output, re.M) is not None
             failed += not ok
             print(f"{'PASS' if ok else 'FAIL'}: {cmd} -> {output!r} (rc={status})")
-    except (pexpect.TIMEOUT, pexpect.EOF) as error:
+        failed += check_ssh()
+    except (pexpect.TIMEOUT, pexpect.EOF, subprocess.TimeoutExpired) as error:
         print(f"FAIL: guest did not answer ({type(error).__name__})")
         failed += 1
     if failed:
