@@ -1,0 +1,117 @@
+use std::net::Ipv4Addr;
+
+use ts201_web::config::{parse, serialize, Network};
+
+const EXAMPLE: &str = "hostname = nas
+[network]
+mode = dhcp
+[ssh]
+enabled = yes
+key = ssh-ed25519 AAAA... marc
+[user anna]
+uid = 1000
+[share photos]
+volume = 1
+rw = anna
+";
+
+#[test]
+fn reads_the_example_and_writes_it_back() {
+    let config = parse(EXAMPLE).unwrap();
+    assert_eq!(config.hostname, "nas");
+    assert_eq!(config.network, Network::Dhcp);
+    assert!(config.ssh.enabled);
+    assert_eq!(config.ssh.keys, ["ssh-ed25519 AAAA... marc"]);
+    assert_eq!((config.users[0].name.as_str(), config.users[0].uid), ("anna", 1000));
+    let share = &config.shares[0];
+    assert_eq!((share.name.as_str(), share.volume), ("photos", 1));
+    assert_eq!(share.rw, ["anna"]);
+    assert!(share.ro.is_empty());
+    assert_eq!(parse(&serialize(&config)), Ok(config));
+}
+
+#[test]
+fn static_network_and_disabled_ssh_survive_a_round_trip() {
+    let text = "[network]\nmode = static\naddress = 192.168.1.20/24\ngateway = 192.168.1.1\n\
+                dns = 192.168.1.1 9.9.9.9\n[ssh]\nenabled = no\n\
+                [user anna]\nuid = 1000\n[user ben]\nuid = 1001\n\
+                [share a]\nvolume = 2\nrw = anna\nro = ben\n";
+    let config = parse(text).unwrap();
+    assert_eq!(
+        config.network,
+        Network::Static {
+            address: Ipv4Addr::new(192, 168, 1, 20),
+            prefix: 24,
+            gateway: Ipv4Addr::new(192, 168, 1, 1),
+            dns: vec![Ipv4Addr::new(192, 168, 1, 1), Ipv4Addr::new(9, 9, 9, 9)],
+        }
+    );
+    assert!(!config.ssh.enabled);
+    assert_eq!(parse(&serialize(&config)), Ok(config));
+}
+
+#[test]
+fn an_empty_file_gives_the_defaults() {
+    let config = parse("").unwrap();
+    assert_eq!(config.hostname, "ts201");
+    assert_eq!(config.network, Network::Dhcp);
+    assert!(config.ssh.enabled);
+    assert!(config.ssh.keys.is_empty() && config.users.is_empty() && config.shares.is_empty());
+}
+
+#[test]
+fn a_share_is_on_volume_1_unless_told_otherwise() {
+    assert_eq!(parse("[share a]\n").unwrap().shares[0].volume, 1);
+}
+
+/// The last line of each text is the wrong one.
+#[test]
+fn rejects_with_the_line_number() {
+    let long = format!("[user {}]", "a".repeat(33));
+    for text in [
+        "[user Anna]",
+        "[user 1anna]",
+        "[user an/na]",
+        "[user ..]",
+        "[user an[na]",
+        long.as_str(),
+        "[user root]",
+        "[user nas]",
+        "[user nobody]",
+        "[share ../x]",
+        "[share root]",
+        "[share global]",
+        "[user a]\nuid = 1000\n[user a]",
+        "[share a]\n[share a]",
+        "[user a]\nuid = 1000\n[user b]\nuid = 1000",
+        "[user a]\nuid = 999",
+        "[user a]\nuid = 60001",
+        "[user a]\nuid = x",
+        "[share a]\nrw = nobody_here",
+        "[share a]\nro = nobody_here",
+        "[share a]\nvolume = 3",
+        "[ssh]\nkey = ssh-dss AAAA",
+        "[ssh]\nkey = ssh-ed25519 AA\u{1}AA",
+        "[ssh]\nenabled = maybe",
+        "[printer]",
+        "colour = blue",
+        "[network]\nspeed = 1000",
+        "[network]\nmode = bridge",
+        "hostname = a b",
+        "hostname = -a",
+        "nonsense",
+        "[network]\nmode = static",
+        "[network]\nmode = static\ngateway = 1.2.3.4\naddress = 1.2.3.4/33",
+        "[user a]",
+    ] {
+        let errors = parse(&format!("{text}\n")).expect_err(text);
+        assert_eq!(errors[0].line, text.lines().count(), "{text:?}: {errors:?}");
+    }
+}
+
+#[test]
+fn reports_every_error() {
+    let errors = parse("colour = blue\n[user root]\nuid = 5\n").unwrap_err();
+    let lines: Vec<usize> = errors.iter().map(|e| e.line).collect();
+    assert_eq!(lines, [1, 2, 3], "{errors:?}");
+}
