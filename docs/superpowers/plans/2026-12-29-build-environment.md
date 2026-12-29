@@ -126,6 +126,20 @@ CHECKS = [
 - [ ] **Step 4: `./build.sh ts201_qemu_defconfig all && tests/test.sh`**, erwartet `PASS`.
 - [ ] **Step 5: Commit** `build: add NAS service packages`
 
+Zusätzlich SSH-Anmeldung, nur mit Schlüssel.
+
+**Files (SSH):**
+- Create: `board/ts201/rootfs-overlay/etc/default/dropbear` (`DROPBEAR_ARGS="-s"`, Passwort-Anmeldung aus)
+- Modify: `build/Containerfile` (`openssh-client`), `tests/qemu_smoke.py`
+
+- [ ] **Step 6: Test schreiben.** `qemu_smoke.py` ergänzt `-nic` um `hostfwd=tcp:127.0.0.1:2222-:22`, erzeugt im Container ein temporäres ed25519-Schlüsselpaar und legt den öffentlichen Schlüssel über die Konsole in `/root/.ssh/authorized_keys` ab. Im Image liegt kein Schlüssel. Zwei Prüfungen:
+  - `ssh -p 2222 -i <key> root@127.0.0.1 uname -m` gibt `ppc` aus.
+  - `ssh -p 2222 -o PubkeyAuthentication=no -o BatchMode=yes root@127.0.0.1 true` scheitert, und die Fehlermeldung nennt `publickey` als einzige Methode.
+- [ ] **Step 7: `tests/test.sh`**, erwartet `FAIL` bei der zweiten Prüfung (Passwort noch erlaubt).
+- [ ] **Step 8: Overlay anlegen,** `BR2_ROOTFS_OVERLAY` in der Defconfig setzen.
+- [ ] **Step 9: `./build.sh ts201_qemu_defconfig all && tests/test.sh`**, erwartet `PASS`.
+- [ ] **Step 10: Commit** `build: allow SSH login with keys only`
+
 ### Task 4: Rust-Programm für das Zielsystem
 
 **Files:**

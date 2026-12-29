@@ -78,6 +78,7 @@ Quellen: <https://wiki.netbsd.org/ports/sandpoint/instqnap/>,
 - Freigaben mit Rechten pro Benutzer (SMB, NFS).
 - Status von RAID, Platten (SMART) und Speicherplatz.
 - Netzwerk (DHCP oder feste Adresse), Hostname, Zeit.
+- SSH ein- und ausschalten, öffentliche Schlüssel hinterlegen (Anmeldung nur mit Schlüssel).
 - Neustart und Herunterfahren.
 
 Später: Firmware-Update über die Oberfläche, E-Mail-Alarm, USB-Kopiertaste,
