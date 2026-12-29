@@ -30,6 +30,25 @@ Tragen zwei Volumes denselben Namen, zum Beispiel weil eine ausgebaute Platte wi
 
 Exit-Code: 0 erledigt, 1 fehlgeschlagen, 2 ungültiger Aufruf, 3 Platte in Benutzung oder ungeeignet.
 
+## Netzwerk und Rückfalladresse
+
+> **Noch nicht umgesetzt.** Heute gilt ohne feste Adresse nur DHCP. Die Rückfalladresse und mDNS sind geplant ([Plan](../superpowers/plans/2026-12-29-web-interface.md)).
+
+Vorgabe ist DHCP, der Hostname ist `ts201`. Bekommt das Gerät keine Adresse, gilt:
+
+| Einstellung | Wert |
+|---|---|
+| Adresse | `192.168.5.50/24` |
+| Gateway | `192.168.5.1` |
+| DNS | `192.168.5.1 9.9.9.9` |
+
+**Diese Werte passen nur zum Netz `192.168.5.0/24`.** Wer ein anderes Netz hat, ändert sie nach der ersten Anmeldung. Vor der Installation prüfen:
+
+- Die Adresse ist frei und liegt ausserhalb des DHCP-Bereichs des Routers.
+- Die Adresse ist im Router oder in der eigenen Liste als fest vergeben eingetragen.
+
+In einem anderen Netz ist das Gerät unter der Rückfalladresse nicht erreichbar. Dann hilft die [serielle Konsole](Serielle-Konsole.md).
+
 ## Benutzer und Freigaben
 
 `/config/ts201.conf` bearbeiten:
