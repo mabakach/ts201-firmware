@@ -1,6 +1,7 @@
 #!/bin/sh
 # Mount the configuration storage on /config: the flash partition "Config" on
-# the device, a disk labelled ts201-config in QEMU, else memory.
+# the device, a disk labelled ts201-config in QEMU, else memory. Then assemble
+# and mount the data volumes, if this system manages disks.
 
 mount_config() {
     if grep -q '"Config"' /proc/mtd 2>/dev/null; then
@@ -14,6 +15,12 @@ mount_config() {
 }
 
 case "$1" in
-    start) mount_config ;;
-    stop) umount /config ;;
+    start)
+        mount_config
+        [ -x /usr/bin/ts201-web ] && ts201-web storage mount
+        ;;
+    stop)
+        umount /data/vol1 /data/vol2 2>/dev/null
+        umount /config
+        ;;
 esac
