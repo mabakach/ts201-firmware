@@ -1,9 +1,16 @@
-use std::io::Write;
-use std::process::ExitCode;
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
 
+use ts201_web::apply;
 use ts201_web::storage::{self, Error, Health, Mode};
 
+const CONFIG: &str = "/config/ts201.conf";
+const PASSWORDS: &str = "/config/ksmbd/ksmbdpwd.db";
+
 const USAGE: &str = "usage: ts201-web --version
+       ts201-web apply [--config <file>] [--root <dir>]
+       ts201-web passwd <user>
        ts201-web storage list|mount
        ts201-web storage create --mode raid1|raid0|single --erase <disk>...
        ts201-web storage replace --erase <volume> <disk>
@@ -81,6 +88,75 @@ fn storage_command(args: &[String]) -> Result<(), Error> {
     }
 }
 
+fn failed(message: impl Into<String>) -> Error {
+    Error { code: 1, message: message.into() }
+}
+
+/// Without --root the running system is changed and its services restarted.
+fn apply_command(args: &[String]) -> Result<(), Error> {
+    let mut config = PathBuf::from(CONFIG);
+    let mut root = None;
+    let mut args = args.iter();
+    while let Some(option) = args.next() {
+        match (option.as_str(), args.next()) {
+            ("--config", Some(path)) => config = path.into(),
+            ("--root", Some(path)) => root = Some(PathBuf::from(path)),
+            _ => return Err(wrong_call()),
+        }
+    }
+    let result = match &root {
+        Some(root) => apply::apply(&config, root),
+        None => apply::apply_live(&config),
+    };
+    let warnings = result.map_err(|errors| failed(errors.join("\n")))?;
+    for warning in warnings {
+        eprintln!("warning: {warning}");
+    }
+    // Remember the last file that was good, for a boot with a faulty one.
+    if config == Path::new(CONFIG) && root.as_deref().is_none_or(|r| r == Path::new("/")) {
+        if let Ok(text) = std::fs::read_to_string(&config) {
+            let good = Path::new("/config/ts201.conf.good");
+            if std::fs::read_to_string(good).ok().as_ref() != Some(&text) {
+                apply::replace_file(good, 0o644, &text).map_err(failed)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Set the SMB password of a user; it is read from standard input.
+fn passwd_command(args: &[String]) -> Result<(), Error> {
+    let [user] = args else {
+        return Err(wrong_call());
+    };
+    let config = apply::load(Path::new(CONFIG)).map_err(|errors| failed(errors.join("\n")))?;
+    if !config.users.iter().any(|u| &u.name == user) {
+        return Err(Error { code: 2, message: format!("{user}: no such user") });
+    }
+    let mut password = String::new();
+    std::io::stdin().lock().read_line(&mut password).map_err(|e| failed(e.to_string()))?;
+    let password = password.trim_end_matches(['\r', '\n']);
+    if password.is_empty() {
+        return Err(Error { code: 2, message: "empty password".into() });
+    }
+    // Through its prompt, which asks twice: an argument would show up in ps.
+    let mut child = Command::new("ksmbd.adduser")
+        .args(["-C", "/run/ts201/ksmbd.conf", "-P", PASSWORDS, user])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| failed(format!("ksmbd.adduser: {e}")))?;
+    let mut input = child.stdin.take().expect("piped");
+    write!(input, "{password}\n{password}\n").map_err(|e| failed(e.to_string()))?;
+    drop(input);
+    let status = child.wait().map_err(|e| failed(e.to_string()))?;
+    if !status.success() {
+        return Err(failed(format!("ksmbd.adduser: {status}")));
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
@@ -88,6 +164,8 @@ fn main() -> ExitCode {
             println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
             Ok(())
         }
+        Some("apply") => apply_command(&args[1..]),
+        Some("passwd") => passwd_command(&args[1..]),
         Some("storage") => storage_command(&args[1..]),
         _ => Err(wrong_call()),
     };

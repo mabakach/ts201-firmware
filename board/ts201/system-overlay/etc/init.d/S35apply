@@ -1,0 +1,12 @@
+#!/bin/sh
+# Generate the files of the services from /config/ts201.conf. A faulty file is
+# reported; then the last good one counts, else the defaults (DHCP, SSH).
+
+case "$1" in
+    start)
+        ts201-web apply --root / ||
+            ts201-web apply --root / --config /config/ts201.conf.good ||
+            ts201-web apply --root / --config /dev/null
+        hostname -F /run/ts201/hostname
+        ;;
+esac

@@ -1,0 +1,30 @@
+#!/bin/sh
+# SMB server of the kernel, with the generated configuration.
+
+PASSWORDS=/config/ksmbd/ksmbdpwd.db
+
+start() {
+    mkdir -p /config/ksmbd
+    chmod 700 /config/ksmbd
+    [ -e "$PASSWORDS" ] || (umask 077 && : > "$PASSWORDS")
+    ksmbd.mountd -C /run/ts201/ksmbd.conf -P "$PASSWORDS"
+}
+
+stop() {
+    pidof ksmbd.mountd > /dev/null || return 0
+    ksmbd.control --shutdown
+    i=0
+    while pidof ksmbd.mountd > /dev/null && [ $i -lt 30 ]; do
+        i=$((i + 1))
+        sleep 1
+    done
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart | reload)
+        stop
+        start
+        ;;
+esac

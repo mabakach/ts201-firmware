@@ -1,0 +1,11 @@
+#!/bin/sh
+# Keep the SSH host keys in /config. /etc/dropbear is a link into /run, because
+# the root file system is read-only.
+
+case "$1" in
+    start)
+        mkdir -p /config/ssh /run/ts201
+        chmod 700 /config/ssh
+        ln -sfn /config/ssh /run/ts201/dropbear
+        ;;
+esac

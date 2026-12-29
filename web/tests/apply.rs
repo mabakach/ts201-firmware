@@ -1,0 +1,129 @@
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use ts201_web::apply::{apply, prune_passwords};
+
+const CONFIG: &str = "hostname = box
+[ssh]
+key = ssh-ed25519 AAAA one
+[user anna]
+uid = 1000
+[user bert]
+uid = 1001
+[share photos]
+rw = anna
+ro = bert
+[share nobodys]
+[share later]
+volume = 2
+rw = anna
+";
+
+/// A root directory with volume 1 mounted and the given configuration.
+fn root(name: &str, config: &str) -> (PathBuf, PathBuf) {
+    let root = std::env::temp_dir().join(format!("ts201-apply-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    for dir in ["proc", "etc", "config/ssh", "data/vol1", "data/vol2"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    fs::write(root.join("proc/mounts"), "/dev/md1 /data/vol1 ext4 rw 0 0\n").unwrap();
+    let file = root.join("config/ts201.conf");
+    fs::write(&file, config).unwrap();
+    (root, file)
+}
+
+fn read(root: &Path, name: &str) -> String {
+    fs::read_to_string(root.join("run/ts201").join(name)).unwrap()
+}
+
+#[test]
+fn shares_accounts_and_keys_are_written() {
+    let (root, file) = root("outputs", CONFIG);
+    fs::write(root.join("config/ssh/authorized_keys"), "ssh-rsa BBBB by-hand\n").unwrap();
+    let warnings = apply(&file, &root).unwrap();
+
+    let smb = read(&root, "ksmbd.conf");
+    let photos = smb.split("[photos]").nth(1).expect("share photos");
+    for line in [
+        "path = /data/vol1/photos",
+        "valid users = anna, bert",
+        "write list = anna",
+        "read only = yes",
+        "force user = nas",
+    ] {
+        assert!(photos.contains(line), "{line} in {photos}");
+    }
+    assert!(root.join("data/vol1/photos").is_dir());
+    // An empty list of valid users would let everybody in.
+    assert!(!smb.contains("[nobodys]"));
+    assert!(!smb.contains("[later]"), "volume 2 is not mounted");
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.contains("later")));
+
+    let passwd = read(&root, "passwd");
+    assert!(passwd.starts_with("root:x:0:0:"), "{passwd}");
+    assert!(passwd.contains("\nnas:x:500:500:"));
+    assert!(passwd.contains("\nanna:x:1000:1000::/dev/null:/bin/false\n"));
+    assert!(read(&root, "group").contains("\nnas:x:500:\n"));
+    assert_eq!(read(&root, "hostname"), "box\n");
+    assert!(read(&root, "interfaces").contains("iface eth0 inet dhcp"));
+    assert_eq!(read(&root, "authorized_keys"), "ssh-ed25519 AAAA one\nssh-rsa BBBB by-hand\n");
+    assert!(root.join("run/ts201/ssh-enabled").exists());
+}
+
+#[test]
+fn accounts_of_the_system_are_kept() {
+    let (root, file) = root("system", "");
+    fs::write(root.join("etc/passwd.system"), "root:x:0:0:r:/root:/bin/sh\nx:x:9:9::/:/bin/false\n")
+        .unwrap();
+    apply(&file, &root).unwrap();
+    assert!(read(&root, "passwd").contains("\nx:x:9:9:"));
+}
+
+#[test]
+fn a_static_address_and_disabled_ssh() {
+    let config = "[network]\nmode = static\naddress = 10.0.0.2/20\ngateway = 10.0.0.1\n\
+                  dns = 10.0.0.1\n[ssh]\nenabled = no\n";
+    let (root, file) = root("static", config);
+    apply(&file, &root).unwrap();
+    let interfaces = read(&root, "interfaces");
+    for line in ["iface eth0 inet static", "address 10.0.0.2", "netmask 255.255.240.0",
+                 "gateway 10.0.0.1", "nameserver 10.0.0.1"] {
+        assert!(interfaces.contains(line), "{line} in {interfaces}");
+    }
+    assert!(!root.join("run/ts201/ssh-enabled").exists());
+}
+
+#[test]
+fn a_faulty_file_changes_nothing() {
+    let (root, file) = root("faulty", CONFIG);
+    apply(&file, &root).unwrap();
+    let before = read(&root, "passwd");
+    fs::write(&file, "[user root]\n").unwrap();
+    let errors = apply(&file, &root).unwrap_err();
+    assert!(errors[0].starts_with("line 1:"), "{errors:?}");
+    assert_eq!(read(&root, "passwd"), before);
+}
+
+#[test]
+fn outputs_are_replaced_not_rewritten() {
+    let (root, file) = root("rename", CONFIG);
+    apply(&file, &root).unwrap();
+    let inode = |name: &str| fs::metadata(root.join("run/ts201").join(name)).unwrap().ino();
+    let names = ["passwd", "group", "ksmbd.conf", "hostname", "interfaces", "authorized_keys"];
+    // Keep the old files open so that their numbers are not used again.
+    let held: Vec<_> = names.iter().map(|n| fs::File::open(root.join("run/ts201").join(n)).unwrap()).collect();
+    let before: Vec<u64> = names.iter().map(|n| inode(n)).collect();
+    apply(&file, &root).unwrap();
+    for (name, old) in names.iter().zip(before) {
+        assert_ne!(inode(name), old, "{name}");
+    }
+    drop(held);
+}
+
+#[test]
+fn passwords_of_removed_users_are_dropped() {
+    let db = "anna:aaaa\nold:bbbb\n";
+    assert_eq!(prune_passwords(db, &["anna"]), "anna:aaaa\n");
+}
