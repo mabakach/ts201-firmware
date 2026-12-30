@@ -10,6 +10,7 @@ use crate::storage::{Inventory, Smart};
 use crate::http::{Request, Response};
 
 mod auth;
+mod info;
 pub mod html;
 mod network;
 mod shares;
@@ -32,8 +33,8 @@ pub trait System: Send + Sync {
     /// Run an action on the disks; takes its time.
     fn storage(&self, action: &Action) -> Result<(), String>;
     fn health(&self, disk: &str) -> Smart;
-    /// Used and total space of a mounted volume, as text.
-    fn usage(&self, volume: u8) -> Option<String>;
+    /// Used and total space of a mounted volume, as text and in percent.
+    fn usage(&self, volume: u8) -> Option<(String, u8)>;
     /// The time in UTC, as "2026-01-02 03:04".
     fn now(&self) -> String;
     /// Set the clock; the time has the form of now().
@@ -118,22 +119,41 @@ fn redirect(target: &str) -> Response {
     Response { status: 303, headers: vec![("Location", target.into())], body: String::new() }
 }
 
-fn start(state: &State, csrf: &str) -> Response {
-    let logout = format!(
-        "{}<ul><li><a href=\"/network\">Netzwerk</a></li><li><a href=\"/users\">Benutzer</a></li>\
-         <li><a href=\"/shares\">Freigaben</a></li>\
-         <li><a href=\"/storage\">Platten</a></li>\
-         <li><a href=\"/system\">System</a></li></ul>\n{}",
-        network::notice(state, csrf),
-        html::form("/logout", csrf, "<p><button>Abmelden</button></p>")
-    );
-    match apply::load(&state.config) {
-        Ok(config) => page(200, &config.hostname, &format!("<p>QNAP TS-201</p>\n{logout}")),
-        Err(errors) => {
-            let list: String = errors.iter().map(|e| format!("<li>{}</li>", html::escape(e))).collect();
-            page(200, "Konfiguration fehlerhaft", &format!("<ul>{list}</ul>\n{logout}"))
-        }
+/// The sections of the start page and what is found there.
+const OVERVIEW: [(&str, &str, &str); 6] = [
+    ("/network", "Netzwerk", "Name, Adresse, DNS"),
+    ("/users", "Benutzer", "Konten für die Dateifreigaben"),
+    ("/shares", "Freigaben", "Ordner und Zugriffsrechte"),
+    ("/storage", "Platten", "Volumes und Zustand"),
+    ("/system", "System", "SSH, Uhr, Passwort, Neustart"),
+    ("/info", "Info", "Version und enthaltene Software"),
+];
+
+fn start(state: &mut State, csrf: &str) -> Response {
+    let mut body = network::notice(state, csrf);
+    body.push_str(&storage::warnings(state));
+    if let Err(errors) = apply::load(&state.config) {
+        let list: String = errors.iter().map(|e| format!("<li>{}</li>", html::escape(e))).collect();
+        body.push_str(&format!("<div role=\"alert\">Konfiguration fehlerhaft<ul>{list}</ul></div>\n"));
     }
+    let rows: String = OVERVIEW
+        .iter()
+        .map(|(path, label, text)| format!("<li><a href=\"{path}\">{label}</a><span class=\"dim\">{text}</span></li>\n"))
+        .collect();
+    body.push_str(&format!("<ul class=\"rows\">\n{rows}</ul>"));
+    page(200, "Übersicht", &body)
+}
+
+/// POST /theme: the colour mode of this browser.
+fn theme(request: &Request) -> Response {
+    // Only pages of this interface: the value goes into a header.
+    let mut response = redirect(html::back(request.field("back")));
+    let cookie = match request.field("mode") {
+        mode @ ("light" | "dark") => format!("theme={mode}; Max-Age=31536000"),
+        _ => "theme=; Max-Age=0".into(),
+    };
+    response.headers.push(("Set-Cookie", format!("{cookie}; Path=/; HttpOnly; Secure; SameSite=Strict")));
+    response
 }
 
 pub fn handle(state: &mut State, request: &Request) -> Response {
@@ -143,12 +163,30 @@ pub fn handle(state: &mut State, request: &Request) -> Response {
 /// handle with the time as an argument, for the tests.
 pub fn handle_at(state: &mut State, request: &Request, now: Instant) -> Response {
     let session = state.sessions.find(request, now);
+    let mut response = route(state, request, now, session.clone());
+    if !response.body.is_empty() {
+        let config = apply::load(&state.config);
+        response.body = html::frame(&response.body, &html::Header {
+            device: config.as_ref().map_or("ts201", |c| &c.hostname),
+            path: &request.path,
+            theme: auth::cookie_named(request, "theme").filter(|t| matches!(*t, "light" | "dark")),
+            csrf: session.as_deref().unwrap_or(&state.sessions.anonymous),
+            logged_in: session.is_some(),
+        });
+    }
+    response
+}
+
+fn route(state: &mut State, request: &Request, now: Instant, session: Option<String>) -> Response {
     // Before anything else: no form is obeyed without its token.
     if request.method == "POST" {
         let expected = session.as_deref().unwrap_or(&state.sessions.anonymous);
         if request.field("csrf") != expected {
             return page(403, "Verboten", "<p>Das Formular ist abgelaufen. <a href=\"/\">Neu laden</a></p>");
         }
+    }
+    if request.path == "/theme" && request.method == "POST" {
+        return theme(request);
     }
     let get_or_post = matches!(request.method.as_str(), "GET" | "POST");
     if request.path == "/setup" && get_or_post {
@@ -165,6 +203,7 @@ pub fn handle_at(state: &mut State, request: &Request, now: Instant) -> Response
     };
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/") => start(state, &csrf),
+        ("GET", "/info") => info::show(state),
         ("POST", "/logout") => auth::logout(state, request),
         ("GET", "/network") => network::show(state, &csrf),
         ("POST", "/network") => network::submit(state, request, &csrf, now),

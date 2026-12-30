@@ -41,9 +41,14 @@ pub fn random() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn cookie(request: &Request) -> Option<&str> {
+/// The value of the cookie of this name.
+pub fn cookie_named<'a>(request: &'a Request, name: &str) -> Option<&'a str> {
     let header = request.cookie.as_deref()?;
-    header.split(';').filter_map(|pair| pair.trim().split_once('=')).find(|p| p.0 == COOKIE).map(|p| p.1)
+    header.split(';').filter_map(|pair| pair.trim().split_once('=')).find(|p| p.0 == name).map(|p| p.1)
+}
+
+fn cookie(request: &Request) -> Option<&str> {
+    cookie_named(request, COOKIE)
 }
 
 impl Sessions {
@@ -128,13 +133,13 @@ pub fn store(state: &State, password: &str) -> Result<(), String> {
 }
 
 fn setup_form(state: &State, message: &str) -> Response {
-    let fields = "<p><label>Passwort<br><input type=\"password\" name=\"password\" \
-                  autocomplete=\"new-password\" required></label></p>\n\
-                  <p><label>Wiederholen<br><input type=\"password\" name=\"repeat\" \
-                  autocomplete=\"new-password\" required></label></p>\n\
+    let fields = "<label>Passwort <input type=\"password\" name=\"password\" \
+                  autocomplete=\"new-password\" required></label>\n\
+                  <label>Wiederholen <input type=\"password\" name=\"repeat\" \
+                  autocomplete=\"new-password\" required></label>\n\
                   <p><button>Speichern</button></p>";
     let body = format!(
-        "<p>Vergib ein Passwort für diese Oberfläche.</p>\n{}{}",
+        "<div class=\"narrow\"><p>Vergib ein Passwort für diese Oberfläche.</p>\n{}<div class=\"panel\">{}</div></div>",
         html::message(message),
         html::form("/setup", &state.sessions.anonymous, fields)
     );
@@ -142,11 +147,11 @@ fn setup_form(state: &State, message: &str) -> Response {
 }
 
 fn login_form(state: &State, status: u16, message: &str) -> Response {
-    let fields = "<p><label>Passwort<br><input type=\"password\" name=\"password\" \
-                  autocomplete=\"current-password\" required></label></p>\n\
+    let fields = "<label>Passwort <input type=\"password\" name=\"password\" \
+                  autocomplete=\"current-password\" required></label>\n\
                   <p><button>Anmelden</button></p>";
     let body = format!(
-        "{}{}",
+        "<div class=\"narrow\">{}<div class=\"panel\">{}</div></div>",
         html::message(message),
         html::form("/login", &state.sessions.anonymous, fields)
     );

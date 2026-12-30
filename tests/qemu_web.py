@@ -81,6 +81,13 @@ def login_checks(checks: Checks, guest: Guest) -> None:
     checks.check("the password is set", (status, target) == (303, "/"), (status, body))
     status, _, body = browser.open("/")
     checks.check("and logs in", status == 200 and "Abmelden" in body, (status, body))
+    status, _, body = browser.open("/info")
+    for part in ("<td>Linux-Kernel</td><td>6.18.71</td>", "<td>Buildroot</td>", "<td>BusyBox</td>",
+                 "<td>Dropbear</td>", "<td>OpenSSL</td>", "github.com/mabakach/ts201-firmware"):
+        checks.check(f"info names {part}", part in body, (status, body))
+    checks.check("info knows version and build time",
+                 "unbekannt" not in body and re.search(r"\d{4}-\d\d-\d\d \d\d:\d\d UTC", body) is not None,
+                 (status, body))
     checks.expect(guest, "cat /config/web/password", r"^\$6\$")
     checks.expect(guest, "ls -ld /config/web/password", r"^-rw------- ")
     status, target, _ = browser.open("/logout", {})

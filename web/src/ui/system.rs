@@ -12,15 +12,15 @@ pub fn show(state: &State, csrf: &str, notice: &str) -> Response {
     let mut body = notice.to_string();
     if let Ok(config) = apply::load(&state.config) {
         let checked = if config.ssh.enabled { " checked" } else { "" };
-        body.push_str("<h2>SSH</h2>\n");
+        body.push_str("<h2>SSH</h2>\n<div class=\"panel\">");
         body.push_str(&html::form("/system/ssh", csrf, &format!(
-            "<p><label><input type=\"checkbox\" name=\"enabled\"{checked}> SSH einschalten</label></p>\n\
-             <p><label>Öffentliche Schlüssel, einer je Zeile<br>\
-             <textarea name=\"keys\" rows=\"5\" cols=\"60\">{}</textarea></label></p>\n\
+            "<label class=\"check\"><input type=\"checkbox\" name=\"enabled\"{checked}> SSH einschalten</label>\n\
+             <label>Öffentliche Schlüssel, einer je Zeile \
+             <textarea name=\"keys\" rows=\"5\">{}</textarea></label>\n\
              <button>Speichern</button>",
             html::escape(&config.ssh.keys.join("\n"))
         )));
-        body.push_str("<h2>Zeit</h2>\n");
+        body.push_str("</div><h2>Zeit</h2>\n<div class=\"panel\">");
         body.push_str(&format!("<p>Jetzt: {} UTC</p>\n", html::escape(&state.system.now())));
         body.push_str(&html::form("/system/time", csrf, &format!(
             "<label>Zeitserver, mit Leerzeichen getrennt <input name=\"servers\" value=\"{}\"></label> \
@@ -29,19 +29,20 @@ pub fn show(state: &State, csrf: &str, notice: &str) -> Response {
         )));
         body.push_str(&html::form("/system/clock", csrf,
             "<label>Von Hand stellen (JJJJ-MM-TT hh:mm, UTC) <input name=\"time\"></label> <button>Stellen</button>"));
+        body.push_str("</div>");
     }
-    body.push_str("<h2>Passwort der Oberfläche</h2>\n");
+    body.push_str("<h2>Passwort der Oberfläche</h2>\n<div class=\"panel\">");
     body.push_str(&html::form("/system/password", csrf,
-        "<p><label>Altes <input type=\"password\" name=\"old\" autocomplete=\"current-password\"></label></p>\n\
-         <p><label>Neues <input type=\"password\" name=\"password\" autocomplete=\"new-password\"></label></p>\n\
-         <p><label>Wiederholen <input type=\"password\" name=\"repeat\" autocomplete=\"new-password\"></label></p>\n\
+        "<label>Altes <input type=\"password\" name=\"old\" autocomplete=\"current-password\"></label>\n\
+         <label>Neues <input type=\"password\" name=\"password\" autocomplete=\"new-password\"></label>\n\
+         <label>Wiederholen <input type=\"password\" name=\"repeat\" autocomplete=\"new-password\"></label>\n\
          <button>Ändern</button>"));
-    body.push_str("<h2>Gerät</h2>\n");
-    for (action, label) in [("reboot", "Neu starten"), ("poweroff", "Herunterfahren")] {
+    body.push_str("</div><h2>Gerät</h2>\n<div class=\"panel\">");
+    for (action, label, class) in [("reboot", "Neu starten", "quiet"), ("poweroff", "Herunterfahren", "danger")] {
         body.push_str(&html::form("/system/power", csrf, &format!(
-            "<input type=\"hidden\" name=\"action\" value=\"{action}\"><button>{label}</button>")));
+            "<input type=\"hidden\" name=\"action\" value=\"{action}\"><button class=\"{class}\">{label}</button>")));
     }
-    body.push_str("<p><a href=\"/\">Zur Startseite</a></p>");
+    body.push_str("</div>");
     page(200, "System", &body)
 }
 

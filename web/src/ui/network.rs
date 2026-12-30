@@ -39,7 +39,7 @@ pub fn notice(state: &State, csrf: &str) -> String {
 
 fn input(label: &str, name: &str, value: &str) -> String {
     format!(
-        "<p><label>{label}<br><input name=\"{name}\" value=\"{}\"></label></p>\n",
+        "<label>{label} <input name=\"{name}\" value=\"{}\"></label>\n",
         html::escape(value)
     )
 }
@@ -62,7 +62,7 @@ fn form(state: &State, csrf: &str, message: &str) -> Response {
         format!("<option value=\"{value}\"{selected}>{label}</option>")
     };
     let fields = format!(
-        "{}<p><label>Adresse beziehen<br><select name=\"mode\">{}{}</select></label></p>\n\
+        "{}<label>Adresse beziehen <select name=\"mode\">{}{}</select></label>\n\
          <p>Bei DHCP sind die folgenden Werte der Rückfall, solange kein DHCP-Server antwortet.</p>\n\
          {}{}{}<p><button>Speichern</button></p>",
         input("Name im Netz", "hostname", &config.hostname),
@@ -73,7 +73,7 @@ fn form(state: &State, csrf: &str, message: &str) -> Response {
         input("DNS-Server, mit Leerzeichen getrennt", "dns", &dns.join(" ")),
     );
     let body = format!(
-        "{}{}{}<p><a href=\"/\">Zur Startseite</a></p>",
+        "{}{}<div class=\"panel\">{}</div>",
         notice(state, csrf),
         html::message(message),
         html::form("/network", csrf, &fields)

@@ -221,7 +221,7 @@ impl ui::System for Device {
         storage::disk_health(disk)
     }
 
-    fn usage(&self, volume: u8) -> Option<String> {
+    fn usage(&self, volume: u8) -> Option<(String, u8)> {
         let point = format!("/data/vol{volume}");
         let out = Command::new("df").args(["-h", &point]).output().ok()?;
         let text = String::from_utf8_lossy(&out.stdout);
@@ -229,7 +229,10 @@ impl ui::System for Device {
         // would report the file system below it.
         let fields: Vec<&str> = text.lines().last()?.split_whitespace().collect();
         match fields.as_slice() {
-            [.., size, used, _, _, mounted] if *mounted == point => Some(format!("{used} von {size}")),
+            [.., size, used, _, percent, mounted] if *mounted == point => {
+                let percent = percent.trim_end_matches('%').parse().ok()?;
+                Some((format!("{used} von {size}"), percent))
+            }
             _ => None,
         }
     }

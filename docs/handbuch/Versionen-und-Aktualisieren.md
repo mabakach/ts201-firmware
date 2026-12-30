@@ -2,6 +2,8 @@
 
 Stand 2026-12-30.
 
+Die Weboberfläche zeigt unter „Info“, was im laufenden Image steckt. Die Liste erzeugt der Bau selbst. Die Version des Images steht in der Datei `VERSION`, ergänzt um den Git-Commit (`-geändert` bei nicht committeten Änderungen).
+
 ## Basis
 
 | Teil | Version | festgelegt in |

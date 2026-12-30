@@ -85,7 +85,7 @@ struct Snapshot {
     /// Per disk, in the order of found.disks.
     health: Vec<Smart>,
     /// Per volume, in the order of found.volumes.
-    usage: Vec<Option<String>>,
+    usage: Vec<Option<(String, u8)>>,
 }
 
 const SILENT: &str = "Die Platten antworten nicht. Später neu laden.";
@@ -127,7 +127,38 @@ fn free(found: &Inventory) -> impl Iterator<Item = &Disk> {
     found.disks.iter().filter(|d| d.volume.is_none())
 }
 
-fn volume_part(found: &Inventory, volume: &Volume, usage: Option<&str>, csrf: &str) -> String {
+fn health_class(health: Health) -> &'static str {
+    match health {
+        Health::Clean => "ok",
+        Health::Degraded | Health::Resync(_) => "warn",
+        Health::Incomplete => "bad",
+    }
+}
+
+/// What the start page says about volumes that are not in order.
+pub fn warnings(state: &mut State) -> String {
+    if state.jobs.busy() {
+        return String::new();
+    }
+    let found = match probe(state, false) {
+        Ok(snapshot) => snapshot.found,
+        Err(error) => return html::message(&error),
+    };
+    found
+        .volumes
+        .iter()
+        .filter(|v| v.health != Health::Clean)
+        .map(|v| {
+            format!(
+                "<div role=\"alert\">vol{} ist {}. <a href=\"/storage\">Zu den Platten</a></div>\n",
+                v.index,
+                health_text(v.health)
+            )
+        })
+        .collect()
+}
+
+fn volume_part(found: &Inventory, volume: &Volume, usage: Option<&(String, u8)>, csrf: &str) -> String {
     let index = volume.index;
     let hidden = format!("<input type=\"hidden\" name=\"volume\" value=\"{index}\">");
     let level = match volume.health {
@@ -135,23 +166,31 @@ fn volume_part(found: &Inventory, volume: &Volume, usage: Option<&str>, csrf: &s
         Health::Incomplete => String::new(),
         _ => format!("{}, ", mode_text(volume.mode)),
     };
-    let used = usage.map_or(String::new(), |u| format!(", belegt {}", html::escape(u)));
     let mut text = format!(
-        "<h3>vol{index}</h3>\n<p>{level}{}{used}. Platten: {}</p>\n",
+        "<div class=\"panel\">\n<h3>vol{index}</h3>\n<p class=\"state {}\">{level}{}. Platten: {}</p>\n",
+        health_class(volume.health),
         health_text(volume.health),
         volume.disks.join(", ")
     );
+    if let Some((used, percent)) = usage {
+        text.push_str(&format!(
+            "<meter value=\"{percent}\" min=\"0\" max=\"100\">{percent} %</meter>\n<p class=\"dim\">belegt {}</p>\n",
+            html::escape(used)
+        ));
+    }
     if volume.mode == Mode::Raid1 && volume.health == Health::Degraded {
         let options: String = free(found)
             .map(|d| format!("<option value=\"{}\">{}</option>", d.name, disk_text(d)))
             .collect();
         if !options.is_empty() {
             text.push_str(&html::form("/storage/replace", csrf, &format!(
-                "{hidden}<label>Neue Platte <select name=\"disk\">{options}</select></label> \
-                 <button>Ersetzen</button>")));
+                "{hidden}<label>Neue Platte <select name=\"disk\">{options}</select></label>\
+                 <button>Platte ersetzen</button>")));
         }
     }
-    text.push_str(&html::form("/storage/destroy", csrf, &format!("{hidden}<button>Volume löschen</button>")));
+    text.push_str(&html::form("/storage/destroy", csrf, &format!(
+        "{hidden}<button class=\"danger\">Volume löschen</button>")));
+    text.push_str("</div>\n");
     text
 }
 
@@ -168,40 +207,49 @@ fn overview(state: &mut State, csrf: &str, message: &str) -> Response {
         Ok(snapshot) => snapshot,
         Err(error) => return page(200, "Platten", &(body + &html::message(&error))),
     };
-    body.push_str("<h2>Platten</h2>\n<ul>\n");
+    body.push_str("<h2>Eingebaute Platten</h2>\n<div class=\"bays\">\n");
     for (disk, health) in found.disks.iter().zip(health) {
         let used = match disk.volume {
-            Some(index) => format!("vol{index}"),
+            Some(index) => format!("gehört zu vol{index}"),
             None if disk.foreign => "fremde Daten".into(),
             None => "leer".into(),
         };
-        let health = match health {
-            Smart::Passed => "SMART in Ordnung",
-            Smart::Failed => "SMART: Fehler gemeldet",
-            Smart::Unknown => "SMART unbekannt",
+        let (class, health) = match health {
+            Smart::Passed => ("ok", "SMART in Ordnung"),
+            Smart::Failed => ("bad", "SMART: Fehler gemeldet"),
+            Smart::Unknown => ("dim", "SMART unbekannt"),
         };
-        body.push_str(&format!("<li>{}; {used}; {health}</li>\n", disk_text(disk)));
+        let bay = match () {
+            _ if class == "bad" => "bay broken",
+            _ if disk.volume.is_none() => "bay free",
+            _ => "bay",
+        };
+        body.push_str(&format!(
+            "<div class=\"{bay}\"><p><strong>{}</strong></p><p class=\"dim\">{used}</p>\
+             <p class=\"state {class}\">{health}</p></div>\n",
+            disk_text(disk)
+        ));
     }
-    body.push_str("</ul>\n<h2>Volumes</h2>\n");
+    body.push_str("</div>\n<h2>Volumes</h2>\n");
     if found.volumes.is_empty() {
         body.push_str("<p>Keine Volumes.</p>\n");
     }
     for (volume, used) in found.volumes.iter().zip(&usage) {
-        body.push_str(&volume_part(&found, volume, used.as_deref(), csrf));
+        body.push_str(&volume_part(&found, volume, used.as_ref(), csrf));
     }
     let boxes: String = free(&found)
-        .map(|d| format!("<p><label><input type=\"checkbox\" name=\"disk_{}\"> {}</label></p>\n", d.name, disk_text(d)))
+        .map(|d| format!("<label class=\"check\"><input type=\"checkbox\" name=\"disk_{}\"> {}</label>\n", d.name, disk_text(d)))
         .collect();
     if !boxes.is_empty() {
-        body.push_str("<h2>Neues Volume</h2>\n");
+        body.push_str("<h2>Neues Volume</h2>\n<div class=\"panel\">");
         body.push_str(&html::form("/storage/create", csrf, &format!(
-            "<p><label>Art <select name=\"mode\">\
+            "<label>Art <select name=\"mode\">\
              <option value=\"raid1\">RAID 1, gespiegelt (2 Platten)</option>\
              <option value=\"raid0\">RAID 0, zusammengefügt (2 Platten)</option>\
-             <option value=\"single\">jede Platte einzeln</option></select></label></p>\n{boxes}\
-             <button>Anlegen</button>")));
+             <option value=\"single\">jede Platte einzeln</option></select></label>\n{boxes}\
+             <button>Volume anlegen</button>")));
+        body.push_str("</div>");
     }
-    body.push_str("<p><a href=\"/\">Zur Startseite</a></p>");
     page(200, "Platten", &body)
 }
 
@@ -269,12 +317,12 @@ fn requested(request: &Request, found: &Inventory) -> Result<Action, String> {
 fn confirmation(action: &str, list: &str, token: &str, csrf: &str) -> Response {
     let fields = format!(
         "<input type=\"hidden\" name=\"once\" value=\"{token}\">\n\
-         <p><label>Zum Bestätigen {WORD} schreiben <input name=\"confirm\" autocomplete=\"off\"></label></p>\n\
-         <button>Ausführen</button>"
+         <label>Zum Bestätigen {WORD} schreiben <input name=\"confirm\" autocomplete=\"off\"></label>\n\
+         <button class=\"danger full\">Ausführen</button>"
     );
     let body = format!(
-        "<p>Alle Daten auf diesen Platten gehen verloren:</p>\n<ul>\n{list}</ul>\n{}\
-         <p><a href=\"/storage\">Abbrechen</a></p>",
+        "<div class=\"panel\"><p>Alle Daten auf diesen Platten gehen verloren:</p>\n<ul>\n{list}</ul>\n{}\
+         <p><a href=\"/storage\">Abbrechen</a></p></div>",
         html::form(action, csrf, &fields)
     );
     page(200, "Wirklich löschen?", &body)

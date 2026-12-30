@@ -20,6 +20,10 @@ podman build --quiet -t ts201-build -f "$repo/build/Containerfile" "$repo/build"
 # Fallback address of the image, see docs/handbuch/Image-bauen.md.
 [ -f "$repo/local/network.conf" ] && . "$repo/local/network.conf"
 
+# The commit the image is built from, for its info page.
+revision=$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || true)
+[ -z "$revision" ] || [ -z "$(git -C "$repo" status --porcelain)" ] || revision="$revision-geändert"
+
 tty=
 [ -t 0 ] && [ -t 1 ] && tty=-t
 
@@ -28,6 +32,7 @@ run() {
         -e TS201_FALLBACK_ADDRESS="${TS201_FALLBACK_ADDRESS-}" \
         -e TS201_FALLBACK_GATEWAY="${TS201_FALLBACK_GATEWAY-}" \
         -e TS201_FALLBACK_DNS="${TS201_FALLBACK_DNS-}" \
+        -e TS201_REVISION="$revision" \
         -v "$repo":/src:ro \
         -v "${TS201_OUTPUT:-ts201-output}":/output \
         -v ts201-dl:/dl \

@@ -84,6 +84,10 @@ Unter „Platten“ stehen Platten mit SMART-Zustand und die Volumes mit Zustand
 
 Haben sich die Platten seit der Bestätigungsseite geändert, wird nichts gelöscht; die Aktion ist dann neu auszulösen. Antwortet eine Platte nicht innert 20 Sekunden, meldet die Seite „Die Platten antworten nicht“.
 
+Oben rechts lässt sich die Darstellung wählen: „Auto“ folgt dem Betriebssystem, „Hell“ und „Dunkel“ übersteuern es. Die Wahl gilt je Browser (Cookie).
+
+Unter „Info“ stehen die Version des Images, der Zeitpunkt des Baus und die enthaltene Software mit Versionen.
+
 ## System
 
 Unter „System“:

@@ -56,18 +56,18 @@ pub fn users(state: &State, csrf: &str, notice: &str) -> Response {
     for user in config.iter().flat_map(|c| &c.users) {
         let name = html::escape(&user.name);
         body.push_str(&format!(
-            "<h2>{name}</h2>\n{}{}",
+            "<h2>{name}</h2>\n<div class=\"panel\">{}{}</div>",
             html::form("/users/password", csrf, &format!(
                 "{}{}<button>Passwort setzen</button>", hidden(&user.name), password_fields())),
             html::form("/users/delete", csrf, &format!(
-                "{}<button>Benutzer löschen</button>", hidden(&user.name))),
+                "{}<button class=\"danger\">Benutzer löschen</button>", hidden(&user.name))),
         ));
     }
-    body.push_str("<h2>Neuer Benutzer</h2>\n");
+    body.push_str("<h2>Neuer Benutzer</h2>\n<div class=\"panel\">");
     body.push_str(&html::form("/users/add", csrf, &format!(
-        "<label>Name <input name=\"name\" required></label>\n{}<button>Anlegen</button>",
+        "<label>Name <input name=\"name\" required></label>\n{}<button>Benutzer anlegen</button>",
         password_fields())));
-    body.push_str("<p><a href=\"/\">Zur Startseite</a></p>");
+    body.push_str("</div>");
     page(200, "Benutzer", &body)
 }
 
@@ -137,7 +137,7 @@ fn share_form(config: &Config, share: Option<&Share>, csrf: &str) -> String {
                 format!("<option value=\"{value}\"{selected}>{text}</option>")
             })
             .collect();
-        format!("<p><label>{label} <select name=\"{field}\">{options}</select></label></p>\n")
+        format!("<label>{label} <select name=\"{field}\">{options}</select></label>\n")
     };
     let volume = share.map_or(1, |s| s.volume).to_string();
     let mut fields = name + &select("volume", "Volume", &[("1", "vol1"), ("2", "vol2")], &volume);
@@ -160,17 +160,17 @@ pub fn shares(state: &State, csrf: &str, notice: &str) -> Response {
     if let Ok(config) = apply::load(&state.config) {
         for share in &config.shares {
             body.push_str(&format!(
-                "<h2>{}</h2>\n{}{}",
+                "<h2>{}</h2>\n<div class=\"panel\">{}{}</div>",
                 html::escape(&share.name),
                 share_form(&config, Some(share), csrf),
                 html::form("/shares/delete", csrf, &format!(
-                    "{}<button>Freigabe löschen</button> (die Dateien bleiben)", hidden(&share.name))),
+                    "{}<button class=\"danger\">Freigabe löschen</button> (die Dateien bleiben)", hidden(&share.name))),
             ));
         }
-        body.push_str("<h2>Neue Freigabe</h2>\n");
+        body.push_str("<h2>Neue Freigabe</h2>\n<div class=\"panel\">");
         body.push_str(&share_form(&config, None, csrf));
+        body.push_str("</div>");
     }
-    body.push_str("<p><a href=\"/\">Zur Startseite</a></p>");
     page(200, "Freigaben", &body)
 }
 

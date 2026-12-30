@@ -64,8 +64,8 @@ impl System for Fake {
         Smart::Failed
     }
 
-    fn usage(&self, _volume: u8) -> Option<String> {
-        Some("12G von 1.8T".into())
+    fn usage(&self, _volume: u8) -> Option<(String, u8)> {
+        Some(("12G von 1.8T".into(), 42))
     }
 
     fn now(&self) -> String {
@@ -115,7 +115,15 @@ impl Browser {
         let response = handle_at(&mut self.state, &request, self.now);
         for (name, value) in &response.headers {
             if *name == "Set-Cookie" {
-                self.cookie = Some(value.split(';').next().unwrap().to_string());
+                // A browser keeps one value per name.
+                let new = value.split(';').next().unwrap();
+                let name = new.split('=').next().unwrap();
+                let mut jar: Vec<String> = self.cookie.iter().flat_map(|c| c.split("; "))
+                    .filter(|c| c.split('=').next() != Some(name)).map(String::from).collect();
+                if !value.contains("Max-Age=0") {
+                    jar.push(new.into());
+                }
+                self.cookie = Some(jar.join("; "));
             }
         }
         if let Some(rest) = response.body.split("name=\"csrf\" value=\"").nth(1) {
@@ -733,4 +741,79 @@ fn a_password_file_that_cannot_be_read_opens_nothing() {
     fs::create_dir_all(browser.root.join("config/web/password")).unwrap();
     assert_eq!(location(&browser.get("/")), (303, "/login"));
     assert_eq!(browser.get("/setup").status, 403);
+}
+
+#[test]
+fn every_page_of_a_session_has_the_navigation() {
+    let mut browser = Browser::logged_in("nav", "hostname = box\n");
+    let body = browser.get("/storage").body;
+    for part in ["<a href=\"/storage\" aria-current=\"page\">", "<a href=\"/info\">", "action=\"/logout\"",
+                 "<span class=\"device\">box</span>", "action=\"/theme\""] {
+        assert!(body.contains(part), "{part} in {body}");
+    }
+    browser.post("/logout", &[]);
+    let body = browser.get("/login").body;
+    assert!(body.contains("action=\"/theme\""), "{body}");
+    assert!(!body.contains("<nav>") && !body.contains("action=\"/logout\""), "{body}");
+}
+
+#[test]
+fn the_colour_mode_follows_the_system_until_chosen() {
+    let mut browser = Browser::logged_in("theme", "");
+    assert!(browser.get("/").body.contains("<html lang=\"de\">"));
+    let response = browser.post("/theme", &[("mode", "dark"), ("back", "/storage")]);
+    assert_eq!(location(&response), (303, "/storage"));
+    assert!(browser.get("/").body.contains("<html lang=\"de\" data-theme=\"dark\">"));
+    // The choice does not cost the session.
+    assert_eq!(browser.get("/users").status, 200);
+    let response = browser.post("/theme", &[("mode", "auto"), ("back", "https://example.org/")]);
+    assert_eq!(location(&response), (303, "/"));
+    assert!(browser.get("/").body.contains("<html lang=\"de\">"));
+}
+
+#[test]
+fn the_colour_mode_is_chosen_before_the_login_but_not_without_token() {
+    let mut browser = Browser::new("theme-setup", "");
+    browser.get("/setup");
+    let response = browser.post("/theme", &[("mode", "light"), ("back", "/setup")]);
+    assert_eq!(location(&response), (303, "/setup"));
+    assert!(browser.get("/setup").body.contains("data-theme=\"light\""));
+    browser.csrf = "wrong".into();
+    assert_eq!(browser.post("/theme", &[("mode", "dark")]).status, 403);
+}
+
+#[test]
+fn the_start_page_names_volumes_that_need_attention() {
+    let mut browser = Browser::logged_in("warn", "");
+    let body = browser.get("/").body;
+    assert!(body.contains("role=\"alert\""), "{body}");
+    for part in ["vol1 ist eingeschränkt", "vol2 ist unvollständig", "href=\"/storage\""] {
+        assert!(body.contains(part), "{part} in {body}");
+    }
+}
+
+#[test]
+fn a_volume_shows_how_full_it_is() {
+    let mut browser = Browser::logged_in("meter", "");
+    let body = browser.get("/storage").body;
+    assert!(body.contains("<meter value=\"42\" min=\"0\" max=\"100\">"), "{body}");
+}
+
+#[test]
+fn the_info_page_shows_the_image() {
+    let mut browser = Browser::logged_in("info", "");
+    assert!(browser.get("/info").body.contains("unbekannt"));
+    let directory = browser.root.join("usr/share/ts201");
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("release"),
+              "version\t0.1.0 (abc1234)\nbuilt\t2026-12-30 14:05 UTC\n\
+               package\tzz<lib>\t9\npackage\tlinux\t6.18.71\npackage\tlinux-headers\t6.18.71\n\
+               package\tinitscripts\t\n").unwrap();
+    let body = browser.get("/info").body;
+    for part in ["0.1.0 (abc1234)", "2026-12-30 14:05 UTC", "<td>Linux-Kernel</td>", "6.18.71",
+                 "zz&lt;lib&gt;", "href=\"https://github.com/mabakach/ts201-firmware\""] {
+        assert!(body.contains(part), "{part} in {body}");
+    }
+    assert!(!body.contains("linux-headers") && !body.contains("initscripts"), "{body}");
+    assert!(body.find("Linux-Kernel") < body.find("zz&lt;lib&gt;"));
 }
