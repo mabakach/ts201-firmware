@@ -240,6 +240,13 @@ def system_checks(checks: Checks, guest: Guest) -> None:
     status, _, body = browser.open("/system/clock", {"time": "2031-02-03 04:05"})
     checks.check("clock set", status == 200 and "2031-02-03 04:0" in body, (status, body))
     checks.expect(guest, "date -u +%Y", r"^2031$")
+    # A clock that jumps, here or by NTP on a device with an unset clock, must
+    # not stop the web server: lighttpd restarts itself then, and as www-data
+    # it cannot come back.
+    time.sleep(10)
+    status, _, body = browser.open("/system")
+    checks.check("the page is still there after the clock jumped", status == 200,
+                 (status, body))
     browser.open("/system")
     status = browser.open("/system/power", {"action": "reboot", "sure": "yes"})[0]
     checks.check("restart from the page", status == 200, status)
