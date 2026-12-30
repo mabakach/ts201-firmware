@@ -205,7 +205,7 @@ diff -urN a/arch/powerpc/boot/wrapper b/arch/powerpc/boot/wrapper
      *-pq2fads|*-ep8248e|*-mpc8272*|*-storcenter)
          platformo=$object/cuboot-pq2.o
          ;;
-+    *-ts201)
++    *-ts201|*-ts201-nas)
 +        platformo=$object/cuboot-824x.o
 +        compression=.xz
 +        ;;
@@ -216,7 +216,7 @@ diff -urN a/arch/powerpc/boot/wrapper b/arch/powerpc/boot/wrapper
      ${CROSS}objcopy -O aixcoff-rs6000 --set-start "$entry" "$ofile"
      $objbin/hack-coff "$ofile"
      ;;
-+cuboot-ts201)
++cuboot-ts201|cuboot-ts201-nas)
 +    # QNAP's U-Boot 1.1.2 damages an image that it has to unpack.
 +    mv "$ofile" "$ofile".raw
 +    ${MKIMAGE} -A ppc -O linux -T kernel -C none -a "$base" -e "$entry" \

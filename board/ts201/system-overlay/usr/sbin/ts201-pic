@@ -1,0 +1,18 @@
+#!/bin/sh
+# Talk to the microcontroller of the TS-201 (buzzer, status LED).
+#   ts201-pic beep|led-green|led-red
+# It listens at 19200 baud; a byte at another speed may act as another command,
+# so the port is set up first and kept open.
+device=${TS201_PIC_DEVICE:-/dev/ttyS1}
+
+case "$1" in
+    beep) byte=P ;;
+    led-green) byte=V ;;
+    led-red) byte=W ;;
+    *) echo "usage: ts201-pic beep|led-green|led-red" >&2; exit 2 ;;
+esac
+
+[ -c "$device" ] || { echo "ts201-pic: no $device" >&2; exit 1; }
+exec 3<> "$device" || exit 1
+stty raw -echo 19200 <&3 || exit 1
+printf %s "$byte" >&3

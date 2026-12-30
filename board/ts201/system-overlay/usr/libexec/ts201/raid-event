@@ -1,0 +1,12 @@
+#!/bin/sh
+# Called by "mdadm --monitor": show a damaged RAID on the status LED.
+#   raid-event <event> <md device> [component]
+pic=${TS201_PIC:-/usr/sbin/ts201-pic}
+
+case "$1" in
+    Fail | FailSpare | DegradedArray | DeviceDisappeared) led=led-red ;;
+    RebuildFinished) led=led-green ;;
+    *) exit 0 ;;
+esac
+"$pic" "$led" 2> /dev/null
+exit 0

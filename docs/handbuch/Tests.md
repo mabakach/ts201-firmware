@@ -12,6 +12,7 @@ Bricht beim ersten fehlgeschlagenen Schritt ab.
 |---|---|
 | `tests/test_check_defconfig.py` | das Prüfskript für die Konfiguration selbst |
 | `tests/test_backup_flash.sh` | die Flash-Sicherung gegen ein nachgestelltes Gerät |
+| `tests/test_ts201_pic.py` | `ts201-pic` und die LED-Anzeige bei RAID-Fehlern, gegen ein Pseudo-Terminal |
 | `scripts/check-config.sh kernel` | alle verlangten Buildroot- und Kernel-Optionen sind gesetzt |
 | `tests/cpu_603e.py` | alle Programme des Images laufen mit `qemu-ppc -cpu 603e` |
 | `tests/test_image_size.py` | SquashFS höchstens 12 MB |
@@ -34,6 +35,7 @@ Bricht beim ersten fehlgeschlagenen Schritt ab.
 | Build-Skript | `sh tests/test_build_sh.sh` | Speicherprüfung, Konfigurationsprüfung, Volumes |
 | Kermit-Skript | `python3 tests/test_send_kernel.py` | Übertragung startet (auf einem Pseudo-Terminal; ohne `kermit` übersprungen) |
 | Geräte-Image | `TS201_OUTPUT=ts201-output-ram ./build.sh run python3 /src/tests/test_ts201_image.py` | Format, Ladeadresse, Grösse, Device Tree, alle Partitionen nur lesbar |
+| Flash-Image | `TS201_OUTPUT=ts201-output-nas ./build.sh run python3 /src/tests/test_ts201_flash.py` | Kernel höchstens 2 MB, System höchstens 12 MB, feste Kernel-Befehlszeile, nur `Config` beschreibbar |
 
 Ein einzelner Systemtest: `./build.sh run python3 /src/tests/qemu_disks.py`
 

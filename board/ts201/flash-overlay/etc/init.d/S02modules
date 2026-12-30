@@ -1,0 +1,10 @@
+#!/bin/sh
+# Drivers that did not fit into the 2 MB kernel. Load them before the storage
+# and the network are set up.
+case "$1" in
+    start)
+        for module in sata_sil sd_mod raid0 raid1 ext4 nls_utf8 r8169 ksmbd; do
+            modprobe "$module" || echo "warning: module $module not loaded"
+        done
+        ;;
+esac

@@ -8,7 +8,8 @@ PIDFILE=/var/run/mdadm-monitor.pid
 case "$1" in
     start)
         start-stop-daemon -S -q -p "$PIDFILE" --exec /sbin/mdadm -- \
-            --monitor --scan --syslog --delay=60 --daemonise \
+            --monitor --scan --syslog --delay=60 \
+            --program=/usr/libexec/ts201/raid-event --daemonise \
             --pid-file="$PIDFILE" > /dev/null 2>&1
         ;;
     stop)

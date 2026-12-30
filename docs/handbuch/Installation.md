@@ -41,23 +41,12 @@ Vor jedem Schreiben ins Flash, aus dem laufenden RAM-System heraus, nur lesend:
 
 `ssh` muss dabei den Schlüssel `local/ssh/id_ed25519` verwenden (zum Beispiel über `~/.ssh/config`). Die Sicherung zusätzlich an einem zweiten Ort aufbewahren.
 
-## Geplanter Weg ins Flash
-
-1. Aus dem RAM-System alle Flash-Partitionen zweimal lesen, Prüfsummen vergleichen, Sicherung an zwei Orten ablegen.
-2. Aufteilung gegen U-Boot prüfen.
-3. Wiederherstellung mit den exakten U-Boot-Befehlen aufschreiben.
-4. System, dann Konfigurationsbereich, zuletzt Kernel schreiben; jedes Abbild vor dem Neustart vergleichen.
-
-U-Boot, seine Umgebung und der Vendor-Bereich bleiben unverändert. Der genaue Plan: [Inbetriebnahme](../superpowers/plans/2026-12-29-hardware-bringup.md).
-
-Ein Risiko ist offen: U-Boot startet laut Fremdquelle nur 2 MB Kernel.
-
-## Flash sichern
+## Ins Flash schreiben
 
 > Am Gerät noch nicht erprobt.
 
-Läuft das System aus dem RAM und ist per SSH erreichbar:
+1. Flash sichern (oben) und die Sicherung an zwei Orten ablegen.
+2. [Image fürs Flash bauen](Image-bauen.md#image-fürs-flash).
+3. Schreiben nach [Flash schreiben und zurück zu QNAP](../hardware/ts201-wiederherstellung.md).
 
-    scripts/backup-flash.sh root@<IP> orig/flash-backup-JJJJ-MM-TT
-
-Das Skript liest nur. Es liest jede Partition zweimal und vergleicht sie mit der Prüfsumme auf dem Gerät. Nur ein Verzeichnis mit `SHA256SUMS` enthält eine gültige Sicherung. Eine zweite Kopie gehört auf einen anderen Datenträger.
+U-Boot und der Vendor-Bereich bleiben unverändert. In der U-Boot-Umgebung ändert sich nur `bootcmd`.

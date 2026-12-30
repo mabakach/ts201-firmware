@@ -61,4 +61,9 @@ Quelle: NetBSD `sys/arch/sandpoint` (`satmgr.c`, `altboot/brdsetup.c`).
 - Uhrzeit nach einem Stromausfall
 - SATA mit zwei leeren Platten
 - Lüfter: ob der Mikrocontroller ihn selbst regelt, Befehle
-- `ts201-pic` als Hilfsprogramm
+
+## Hilfsprogramm
+
+`ts201-pic beep|led-green|led-red` ist im System für das Flash enthalten. Beim Start wird die Status-LED grün; meldet `mdadm` ein beschädigtes RAID, wird sie rot, nach abgeschlossener Wiederherstellung wieder grün. `led-red` und das Verhalten beim RAID-Fehler sind am Gerät noch ungeprüft.
+
+SATA wird erst mit dem System im Flash geprüft: Solange das serielle Kabel steckt, lassen sich keine Platten einbauen.

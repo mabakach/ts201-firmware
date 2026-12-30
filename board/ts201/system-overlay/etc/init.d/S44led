@@ -1,0 +1,6 @@
+#!/bin/sh
+# Status LED green once the storage is mounted. The RAID monitor, started
+# next, turns it red for a damaged RAID.
+case "$1" in
+    start) ts201-pic led-green 2> /dev/null || true ;;
+esac

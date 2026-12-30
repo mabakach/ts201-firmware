@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * TS-201 with the system in flash. Unlike in the RAM system, the partition
+ * that holds the settings can be written.
+ */
+/include/ "ts201.dts"
+
+&{/flash@ff000000/partitions/partition@f60000} {
+	/delete-property/ read-only;
+};

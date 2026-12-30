@@ -9,14 +9,13 @@
 
 Gebaut wird vollständig im Container (`build/Containerfile`: Debian mit festgelegtem Buildroot-Stand). Auf dem Mac wird nichts installiert.
 
-## Die zwei Konfigurationen
+## Die drei Konfigurationen
 
 | Konfiguration | Zweck | Ergebnis |
 |---|---|---|
 | `ts201_qemu_defconfig` | das ganze System mit allen Diensten, für QEMU | `vmlinux`, `rootfs.squashfs`, `rootfs.ext2` |
 | `ts201_ram_defconfig` | kleines System für den RAM-Start am Gerät | `cuImage.ts201` mit eingebautem initramfs |
-
-Eine dritte Konfiguration fürs Flash des Geräts gibt es noch nicht.
+| `ts201_defconfig` | das ganze System fürs Flash des Geräts | `cuImage.ts201-nas`, `rootfs.squashfs` |
 
 ## System für QEMU
 
@@ -42,6 +41,19 @@ Vor dem Bau lässt sich die Adresse festlegen, die ohne DHCP gilt: `local/networ
     unset TS201_OUTPUT
 
 Dieses Image enthält den erzeugten **öffentlichen** Schlüssel. Es ist damit persönlich und sollte nicht weitergegeben werden.
+
+## Image fürs Flash
+
+    export TS201_OUTPUT=ts201-output-nas
+    ./build.sh ts201_defconfig
+    ./build.sh all
+    ./build.sh run python3 /src/tests/test_ts201_flash.py
+    mkdir -p local/flash
+    ./build.sh run cat /output/images/cuImage.ts201-nas > local/flash/cuImage.ts201-nas
+    ./build.sh run cat /output/images/rootfs.squashfs > local/flash/rootfs.squashfs
+    unset TS201_OUTPUT
+
+Der Kernel darf höchstens 2 MB gross sein, weil QNAPs U-Boot nicht mehr lädt. Was zum Start nicht nötig ist (SATA, RAID, ext4, Netzwerk, SMB-Server), liegt als Modul im System. Dieses Image enthält keine Schlüssel und Passwörter. Schreiben: [Flash schreiben und zurück zu QNAP](../hardware/ts201-wiederherstellung.md).
 
 ## Aufrufe von `build.sh`
 
