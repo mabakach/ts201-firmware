@@ -36,3 +36,13 @@ Erwartet: `Linux version 6.18.71` und ein Login-Prompt. Anmeldung über die Kons
 U-Boot, seine Umgebung und der Vendor-Bereich bleiben unverändert. Der genaue Plan: [Inbetriebnahme](../superpowers/plans/2026-12-29-hardware-bringup.md).
 
 Ein Risiko ist offen: U-Boot startet laut Fremdquelle nur 2 MB Kernel.
+
+## Flash sichern
+
+> Am Gerät noch nicht erprobt.
+
+Läuft das System aus dem RAM und ist per SSH erreichbar:
+
+    scripts/backup-flash.sh root@<IP> orig/flash-backup-JJJJ-MM-TT
+
+Das Skript liest nur. Es liest jede Partition zweimal und vergleicht sie mit der Prüfsumme auf dem Gerät. Nur ein Verzeichnis mit `SHA256SUMS` enthält eine gültige Sicherung. Eine zweite Kopie gehört auf einen anderen Datenträger.
