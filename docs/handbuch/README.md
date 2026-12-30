@@ -27,7 +27,8 @@ Neue, inoffizielle Firmware für das NAS QNAP TS-201, gebaut mit Buildroot. Das 
 | Weboberfläche (HTTPS): Netz, Benutzer, Freigaben, Platten, System | in QEMU geprüft |
 | DHCP mit Rückfalladresse, mDNS | in QEMU geprüft |
 | Kernel und Device Tree für das TS-201 | gebaut, am Gerät ungeprüft |
-| Flash sichern, ins Flash schreiben | offen, noch keine Skripte |
+| [Flash sichern](Installation.md#flash-sichern) | mit nachgestelltem Gerät geprüft, am Gerät ungeprüft |
+| Ins Flash schreiben | offen, noch keine Skripte |
 
 ## Gerät
 

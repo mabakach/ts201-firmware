@@ -11,12 +11,13 @@ Bricht beim ersten fehlgeschlagenen Schritt ab.
 | Test | prüft |
 |---|---|
 | `tests/test_check_defconfig.py` | das Prüfskript für die Konfiguration selbst |
+| `tests/test_backup_flash.sh` | die Flash-Sicherung gegen ein nachgestelltes Gerät |
 | `scripts/check-config.sh kernel` | alle verlangten Buildroot- und Kernel-Optionen sind gesetzt |
 | `tests/cpu_603e.py` | alle Programme des Images laufen mit `qemu-ppc -cpu 603e` |
 | `tests/test_image_size.py` | SquashFS höchstens 12 MB |
 | `tests/test_qemu_console.py` | der Testaufbau übersteht eine stehende serielle Ausgabe |
 | `tests/qemu_smoke.py` | Start, Grundfunktionen, SSH nur mit Schlüssel, kein NFS |
-| `cargo test` (im Container) | Platteninventar, Konfigurationsparser, erzeugte Dienstdateien |
+| `cargo test` (im Container) | Platteninventar, Konfigurationsparser, erzeugte Dienstdateien, Kommandozeile, HTTP, Seiten der Weboberfläche |
 | `tests/test_fallback_check.sh` | ungültige Rückfallwerte brechen den Bau ab |
 | `tests/qemu_network.py` | Rückfalladresse ohne DHCP, Ablösung durch eine spätere Zusage, vergebene Adresse, Ankündigung per mDNS |
 | `tests/qemu_boot.py` | nur lesbares Root, `/config` bleibt über Neustarts |

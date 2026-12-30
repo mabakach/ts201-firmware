@@ -26,6 +26,8 @@ Der freie Platz auf dem Mac wächst nicht, wenn man Volumes löscht: die Datei d
 |---|---|
 | Warnung `no configuration storage` | `/config` liegt im RAM; Einstellungen gehen beim Ausschalten verloren |
 | Freigabe fehlt | Meldungen von `ts201-web apply` lesen |
+| Passwort der Weboberfläche vergessen oder abgelehnt | [Weboberfläche](Bedienung.md#weboberfläche) |
+| Oberfläche meldet „Die Platten antworten nicht“ | eine Platte hängt; später neu laden, `dmesg` prüfen |
 | SMB meldet `NT_STATUS_ACCESS_DENIED` beim Verbinden | Freigabe wird nicht angeboten, oder Benutzer hat keine Rechte |
 | Grosser Kopiervorgang bricht mit Zeitüberschreitung ab | in QEMU bekannt, siehe [Tests](Tests.md); wiederholen |
 | Volume fehlt nach dem Start | `ts201-web storage list`, `cat /proc/mdstat`, `dmesg` |

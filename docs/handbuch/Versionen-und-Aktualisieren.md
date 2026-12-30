@@ -1,6 +1,6 @@
 # Versionen und Aktualisieren
 
-Stand 2026-12-29.
+Stand 2026-12-30.
 
 ## Basis
 
@@ -18,11 +18,10 @@ Stand 2026-12-29.
 
 | Paket | Version | Zweck |
 |---|---|---|
-| BusyBox | 1.37.0 | Grundwerkzeuge |
+| BusyBox | 1.37.0 | Grundwerkzeuge, `ntpd` (`board/ts201/busybox.fragment`) |
 | Dropbear | 2026.91 | SSH |
 | ksmbd-tools | 3.5.2 | SMB (Server im Kernel) |
 | avahi | 0.8 | mDNS |
-| BusyBox-Zusatz | `board/ts201/busybox.fragment` | `ntpd` |
 | mdadm | 4.3, mit eigenem Patch (Gerätenummern an `ioctl`) | RAID |
 | e2fsprogs | 1.47.3 | ext4 |
 | GPT fdisk (`sgdisk`) | 1.0.10 | Partitionen |

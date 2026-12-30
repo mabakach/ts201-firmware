@@ -1,6 +1,6 @@
 # Installation
 
-> **Eine Installation ins Flash ist noch nicht möglich.** Es fehlen die geprüfte Flash-Sicherung, die Flash-Konfiguration und die Anleitung zur Wiederherstellung. Möglich ist heute der Start aus dem RAM, und auch der ist am Gerät noch nicht erprobt.
+> **Eine Installation ins Flash ist noch nicht möglich.** Es fehlen eine am Gerät erprobte Flash-Sicherung, die Flash-Konfiguration und die Anleitung zur Wiederherstellung. Möglich ist heute der Start aus dem RAM, und auch der ist am Gerät noch nicht erprobt.
 
 ## Regeln, solange das Flash nicht gesichert ist
 

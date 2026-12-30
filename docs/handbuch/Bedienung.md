@@ -70,7 +70,9 @@ Das Gerät meldet sich per mDNS als `<hostname>.local`, ab Werk `ts201.local`, a
 
 `https://ts201.local` (oder die Adresse des Geräts). Das Zertifikat stellt das Gerät selbst aus; der Browser warnt beim ersten Besuch. Beim ersten Besuch wird ein Passwort vergeben, mindestens 8 Zeichen. Nach 30 Minuten ohne Aktivität gilt die Anmeldung nicht mehr.
 
-Passwort vergessen: per SSH anmelden und `rm /config/web/password` ausführen. Der nächste Besuch richtet ein neues ein.
+Passwort vergessen: per SSH oder über die [serielle Konsole](Serielle-Konsole.md) anmelden und `rm /config/web/password` ausführen. Der nächste Besuch richtet ein neues ein. SSH geht nur, wenn vorher ein Schlüssel hinterlegt wurde; sonst bleibt nur die serielle Konsole, also das geöffnete Gerät. Darum am besten gleich nach der Einrichtung unter „System“ einen Schlüssel hinterlegen.
+
+Jede gespeicherte Änderung an Netzwerk, Freigaben, SSH oder Zeit und das Anlegen oder Löschen eines Benutzers startet die Dienste neu, auch SMB. Laufende Kopiervorgänge brechen dabei ab.
 
 ### Netzwerk ändern
 
@@ -78,7 +80,9 @@ Unter „Netzwerk“ lassen sich Name, DHCP oder feste Adresse, Gateway und DNS 
 
 ## Platten
 
-Unter „Platten“ stehen Platten mit SMART-Zustand und die Volumes mit Zustand und Belegung. Volumes lassen sich anlegen, löschen und, bei einem eingeschränkten RAID 1, mit einer neuen Platte ergänzen. Jede löschende Aktion zeigt zuerst die betroffenen Platten und verlangt das Wort `LÖSCHEN`. Während eines Vorgangs nimmt die Oberfläche keine weitere Änderung an Platten, Benutzern und Freigaben an.
+Unter „Platten“ stehen Platten mit SMART-Zustand und die Volumes mit Zustand und Belegung. Volumes lassen sich anlegen, löschen und, bei einem eingeschränkten RAID 1, mit einer neuen Platte ergänzen. Jede löschende Aktion zeigt zuerst die betroffenen Platten und verlangt das Wort `LÖSCHEN`. Während eines Vorgangs nimmt die Oberfläche keine weitere Änderung an Platten, Netzwerk, Benutzern, Passwörtern der Benutzer und Freigaben an.
+
+Haben sich die Platten seit der Bestätigungsseite geändert, wird nichts gelöscht; die Aktion ist dann neu auszulösen. Antwortet eine Platte nicht innert 20 Sekunden, meldet die Seite „Die Platten antworten nicht“.
 
 ## System
 
@@ -124,7 +128,7 @@ Dann anwenden und das Passwort setzen:
 
 Alle Schlüssel und Werte: [docs/konfiguration.md](../konfiguration.md).
 
-- Eine Freigabe ohne Benutzer oder auf einem fehlenden Volume wird nicht angeboten; `apply` meldet das.
+- Eine Freigabe ohne Benutzer, auf einem fehlenden Volume oder mit einem Verzeichnis, das sich nicht anlegen lässt, wird nicht angeboten; `apply` meldet das.
 - Ist die Datei fehlerhaft, ändert `apply` nichts. Beim Start gilt dann die letzte gute Datei (`/config/ts201.conf.good`), sonst DHCP und SSH.
 - Zusätzliche SSH-Schlüssel in `/config/ssh/authorized_keys` bleiben gültig, bis man sie dort entfernt.
 - Bei geänderten Netzwerkeinstellungen startet `apply` das Netz neu.

@@ -36,7 +36,7 @@ Startreihenfolge: `S05storage` (Volumes), `S30persist` (Schlüssel), `S35apply` 
 | `configs/` | Buildroot-Konfigurationen |
 | `board/ts201/` | Kernel-Patch, Kernel-Optionen, Dateien im Image |
 | `package/`, `web/` | das Programm `ts201-web` (Rust, ohne Fremd-Crates) |
-| `scripts/` | Schlüssel, Übertragung, Prüfung der Konfiguration |
+| `scripts/` | Schlüssel, Übertragung, Flash-Sicherung, Prüfung der Konfiguration |
 | `tests/` | Tests |
 | `docs/` | Entwurf, Pläne, Konfigurationsformat |
 

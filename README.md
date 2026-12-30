@@ -20,6 +20,7 @@ Verbindung zu QNAP.
 | Weboberfläche (HTTPS): Netz, Benutzer, Freigaben, Platten, System | in QEMU geprüft |
 | DHCP mit Rückfalladresse, mDNS | in QEMU geprüft |
 | Kernel für das TS-201 (Device Tree, RAM-Boot) | gebaut, am Gerät ungeprüft |
+| Flash sichern (`scripts/backup-flash.sh`) | mit nachgestelltem Gerät geprüft, am Gerät ungeprüft |
 | Ins Flash schreiben | offen |
 
 Ausführliche Dokumentation: [Handbuch](docs/handbuch/README.md). Entwurf und Pläne
