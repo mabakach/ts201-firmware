@@ -78,6 +78,10 @@ Unter „Netzwerk“ lassen sich Name, DHCP oder feste Adresse, Gateway und DNS 
 
 ## Benutzer und Freigaben
 
+In der Oberfläche unter „Benutzer“ und „Freigaben“. Passwörter für SMB brauchen dort mindestens 8 Zeichen. Das Löschen einer Freigabe lässt die Dateien liegen. Solange eine Netzänderung nicht bestätigt ist, lassen sich Benutzer und Freigaben nicht ändern.
+
+Ohne Oberfläche:
+
 `/config/ts201.conf` bearbeiten:
 
 ```ini

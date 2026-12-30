@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ts201_web::config::default_address;
+use ts201_web::config::{default_address, parse, Config};
 use ts201_web::http::{Request, Response};
 use ts201_web::ui::{handle_at, html, State, System};
 
@@ -20,6 +20,11 @@ impl System for Fake {
     fn apply(&self) -> Result<Vec<String>, Vec<String>> {
         self.0.lock().unwrap().push("apply".into());
         Ok(vec![])
+    }
+
+    fn set_password(&self, user: &str, password: &str) -> Result<(), String> {
+        self.0.lock().unwrap().push(format!("password {user} {password}"));
+        Ok(())
     }
 }
 
@@ -299,4 +304,104 @@ fn a_change_still_open_when_the_service_starts_is_taken_back() {
     let mut state = State::new(file, browser.root.clone(), Box::new(browser.calls.clone()));
     state.tick(Instant::now() + Duration::from_secs(91));
     assert_eq!(browser.file("ts201.conf").as_deref(), Some(OLD));
+}
+
+impl Browser {
+    fn config(&self) -> Config {
+        parse(&self.file("ts201.conf").unwrap()).unwrap()
+    }
+
+    fn called(&self, call: &str) -> bool {
+        self.calls.0.lock().unwrap().iter().any(|c| c == call)
+    }
+
+    fn add_user(&mut self, name: &str) -> Response {
+        self.post("/users/add", &[("name", name), ("password", "geheim-pw"), ("repeat", "geheim-pw")])
+    }
+}
+
+const PEOPLE: &str = "[user carl]\nuid = 1001\n[user anna]\nuid = 1005\n\
+                      [share photos]\nrw = carl anna\n[share docs]\nvolume = 2\nro = carl\n";
+
+#[test]
+fn a_new_user_gets_the_smallest_free_uid_and_the_password_stays_out() {
+    let mut browser = Browser::logged_in("adduser", PEOPLE);
+    let response = browser.add_user("bert");
+    assert_eq!(response.status, 200);
+    assert!(browser.add_user("dora").body.contains("dora"));
+    let uid = |name: &str| browser.config().users.iter().find(|u| u.name == name).unwrap().uid;
+    assert_eq!((uid("bert"), uid("dora")), (1000, 1002));
+    assert!(browser.called("password bert geheim-pw"));
+    assert!(!browser.file("ts201.conf").unwrap().contains("geheim-pw"));
+    assert!(!browser.get("/users").body.contains("geheim-pw"));
+    assert_eq!(browser.file("ts201.conf.good"), browser.file("ts201.conf"));
+}
+
+#[test]
+fn a_user_that_may_not_exist_is_refused() {
+    let mut browser = Browser::logged_in("badname", PEOPLE);
+    for name in ["root", "Anna", "anna", "x]\n[share y", ""] {
+        let body = browser.add_user(name).body;
+        assert!(body.contains("role=\"alert\""), "{name:?}: {body}");
+    }
+    let short = browser.post("/users/add", &[("name", "bert"), ("password", "kurz"), ("repeat", "kurz")]);
+    assert!(short.body.contains("role=\"alert\""));
+    assert_eq!(browser.file("ts201.conf").as_deref(), Some(PEOPLE));
+    assert_eq!(browser.applied(), 0);
+}
+
+#[test]
+fn a_password_is_set_for_known_users_only() {
+    let mut browser = Browser::logged_in("password", PEOPLE);
+    browser.post("/users/password", &[("name", "carl"), ("password", "neues-pw"), ("repeat", "neues-pw")]);
+    assert!(browser.called("password carl neues-pw"));
+    let response = browser.post("/users/password",
+                                &[("name", "root"), ("password", "neues-pw"), ("repeat", "neues-pw")]);
+    assert!(response.body.contains("role=\"alert\""));
+    assert!(!browser.called("password root neues-pw"));
+}
+
+#[test]
+fn a_deleted_user_leaves_the_shares() {
+    let mut browser = Browser::logged_in("deluser", PEOPLE);
+    browser.post("/users/delete", &[("name", "carl")]);
+    let config = browser.config();
+    assert_eq!(config.users.len(), 1);
+    assert_eq!(config.shares[0].rw, ["anna"]);
+    assert!(config.shares[1].ro.is_empty());
+}
+
+#[test]
+fn shares_are_created_changed_and_deleted() {
+    let mut browser = Browser::logged_in("shares", PEOPLE);
+    let fields = [("name", "music"), ("volume", "2"), ("user_carl", "ro"), ("user_anna", "rw")];
+    browser.post("/shares/save", &fields);
+    let share = browser.config().shares[2].clone();
+    assert_eq!((share.name.as_str(), share.volume), ("music", 2));
+    assert_eq!((share.rw, share.ro), (vec!["anna".to_string()], vec!["carl".to_string()]));
+
+    browser.post("/shares/save", &[("name", "music"), ("volume", "1"), ("user_carl", "-"), ("user_anna", "ro")]);
+    let config = browser.config();
+    assert_eq!(config.shares.len(), 3);
+    assert_eq!((config.shares[2].volume, config.shares[2].rw.len()), (1, 0));
+    assert_eq!(config.shares[2].ro, ["anna"]);
+
+    browser.post("/shares/delete", &[("name", "music")]);
+    assert_eq!(browser.config().shares.len(), 2);
+    for (name, volume) in [("../x", "1"), ("global", "1"), ("ok", "7")] {
+        let body = browser.post("/shares/save", &[("name", name), ("volume", volume)]).body;
+        assert!(body.contains("role=\"alert\""), "{name}: {body}");
+    }
+    assert_eq!(browser.config().shares.len(), 2);
+}
+
+/// Taking the network change back would take this change with it.
+#[test]
+fn nothing_else_changes_while_a_network_change_is_open() {
+    let mut browser = Browser::logged_in("open", PEOPLE);
+    browser.network("static", "10.0.0.2/8", "box");
+    let before = browser.file("ts201.conf");
+    let body = browser.add_user("bert").body;
+    assert!(body.contains("role=\"alert\""), "{body}");
+    assert_eq!(browser.file("ts201.conf"), before);
 }

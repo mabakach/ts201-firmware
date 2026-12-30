@@ -5,7 +5,7 @@ use std::io::{ErrorKind, Write};
 use std::net::Ipv4Addr;
 use std::os::unix::fs::{chown, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use crate::config::{self, Address, Config, Network};
 
@@ -303,4 +303,24 @@ pub fn apply_live(config_path: &Path) -> Result<Vec<String>, Vec<String>> {
         run("setsid", &["sh", "-c", script], &mut warnings);
     }
     Ok(warnings)
+}
+
+/// Set the SMB password of a user in the password file of the server.
+pub fn set_smb_password(passwords: &str, user: &str, password: &str) -> Result<(), String> {
+    // Through its prompt, which asks twice: an argument would show up in ps.
+    let mut child = Command::new("ksmbd.adduser")
+        .args(["-C", "/run/ts201/ksmbd.conf", "-P", passwords, user])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("ksmbd.adduser: {e}"))?;
+    let mut input = child.stdin.take().expect("piped");
+    write!(input, "{password}\n{password}\n").map_err(|e| e.to_string())?;
+    drop(input);
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("ksmbd.adduser: {status}"));
+    }
+    Ok(())
 }

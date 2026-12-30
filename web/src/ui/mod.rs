@@ -4,11 +4,13 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use crate::apply;
+use crate::config;
 use crate::http::{Request, Response};
 
 mod auth;
 pub mod html;
 mod network;
+mod shares;
 
 /// Everything the pages do to the device; tests use a fake.
 pub trait System: Send {
@@ -16,6 +18,8 @@ pub trait System: Send {
     fn hash(&self, password: &str, salt: &str) -> Result<String, String>;
     /// Make the running system follow the configuration file.
     fn apply(&self) -> Result<Vec<String>, Vec<String>>;
+    /// The password of a user of the file shares.
+    fn set_password(&self, user: &str, password: &str) -> Result<(), String>;
 }
 
 pub struct State {
@@ -42,6 +46,15 @@ impl State {
         network::tick(self, now);
     }
 
+    /// Write a configuration that passes the checks of the file.
+    fn save(&self, config: &config::Config) -> Result<(), String> {
+        let text = config::serialize(config);
+        config::parse(&text).map_err(|errors| {
+            errors.iter().map(|e| e.message.clone()).collect::<Vec<_>>().join("; ")
+        })?;
+        self.write(&text)
+    }
+
     fn write(&self, text: &str) -> Result<(), String> {
         apply::replace_file(&self.config, 0o644, text)
     }
@@ -65,7 +78,8 @@ fn redirect(target: &str) -> Response {
 
 fn start(state: &State, csrf: &str) -> Response {
     let logout = format!(
-        "{}<ul><li><a href=\"/network\">Netzwerk</a></li></ul>\n{}",
+        "{}<ul><li><a href=\"/network\">Netzwerk</a></li><li><a href=\"/users\">Benutzer</a></li>\
+         <li><a href=\"/shares\">Freigaben</a></li></ul>\n{}",
         network::notice(state, csrf),
         html::form("/logout", csrf, "<p><button>Abmelden</button></p>")
     );
@@ -111,6 +125,12 @@ pub fn handle_at(state: &mut State, request: &Request, now: Instant) -> Response
         ("GET", "/network") => network::show(state, &csrf),
         ("POST", "/network") => network::submit(state, request, &csrf, now),
         ("POST", "/network/confirm") => network::confirm(state),
+        ("GET", "/users") => shares::users(state, &csrf, ""),
+        ("POST", "/users/add" | "/users/password" | "/users/delete") => {
+            shares::submit_user(state, request, &csrf)
+        }
+        ("GET", "/shares") => shares::shares(state, &csrf, ""),
+        ("POST", "/shares/save" | "/shares/delete") => shares::submit_share(state, request, &csrf),
         _ => page(404, "Nicht gefunden", "<p><a href=\"/\">Zur Startseite</a></p>"),
     }
 }

@@ -16,7 +16,9 @@ from qemu import IMAGES, Checks, Guest, blank
 ROOT = f"{IMAGES}/rootfs.squashfs"
 MKFS = "/output/host/sbin/mkfs.ext4"
 HTTPS, HTTP = 4443, 8080
-FORWARD = (f"hostfwd=tcp:127.0.0.1:{HTTPS}-:443", f"hostfwd=tcp:127.0.0.1:{HTTP}-:80")
+SMB = 4450
+FORWARD = (f"hostfwd=tcp:127.0.0.1:{HTTPS}-:443", f"hostfwd=tcp:127.0.0.1:{HTTP}-:80",
+           f"hostfwd=tcp:127.0.0.1:{SMB}-:445")
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -137,6 +139,38 @@ def network_checks(checks: Checks, guest: Guest) -> None:
     time.sleep(10)
 
 
+def smb(command: str) -> str:
+    done = subprocess.run(
+        ["smbclient", "//127.0.0.1/photos", "-p", str(SMB), "-t", "60",
+         "-U", "anna%geheim-anna", "-c", command],
+        cwd="/tmp", capture_output=True, text=True, timeout=180)
+    return f"rc={done.returncode} {done.stdout}{done.stderr}".strip()
+
+
+def share_checks(checks: Checks, guest: Guest) -> None:
+    status, output = guest.run("ts201-web storage create --mode single --erase sdc 2>&1")
+    checks.check("volume created", status == 0, output)
+    browser = Browser()
+    login(checks, browser, PASSWORD, 303)
+    browser.open("/users")
+    status, _, body = browser.open(
+        "/users/add", {"name": "anna", "password": "geheim-anna", "repeat": "geheim-anna"})
+    checks.check("user added", status == 200 and "anna" in body, (status, body))
+    browser.open("/shares")
+    status, _, body = browser.open(
+        "/shares/save", {"name": "photos", "volume": "1", "user_anna": "rw"})
+    checks.check("share added", status == 200 and "photos" in body, (status, body))
+    with open("/tmp/f", "w") as file:
+        file.write("from the test\n")
+    # The SMB server was just restarted and takes a moment to listen again.
+    deadline = time.monotonic() + 30
+    done = smb("put f; get f got")
+    while "CONNECTION_RESET" in done and time.monotonic() < deadline:
+        time.sleep(2)
+        done = smb("put f; get f got")
+    checks.check("anna writes and reads over SMB", done.startswith("rc=0"), done)
+
+
 def certificate() -> str:
     try:
         return ssl.get_server_certificate(("127.0.0.1", HTTPS), timeout=60)
@@ -148,7 +182,7 @@ def main() -> int:
     checks = Checks()
     config = blank("/tmp/config.img", 64)
     subprocess.run([MKFS, "-q", "-F", "-L", "ts201-config", config], check=True)
-    disks = [ROOT, config]
+    disks = [ROOT, config, blank("/tmp/data.img", 2048)]
     try:
         with Guest(disks, snapshot=False, forward=FORWARD) as guest:
             status, _, body = fetch(f"https://127.0.0.1:{HTTPS}/")
@@ -163,6 +197,7 @@ def main() -> int:
             checks.expect(guest, "ps | grep '[l]ighttpd -f'", r"^ *\d+ www-data ")
             checks.expect(guest, "ls -ld /config/tls/key.pem", r"^-rw------- ")
             login_checks(checks, guest)
+            share_checks(checks, guest)
             network_checks(checks, guest)
             guest.shutdown()
         with Guest(disks, snapshot=False, forward=FORWARD) as guest:

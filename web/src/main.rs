@@ -172,22 +172,7 @@ fn passwd_command(args: &[String]) -> Result<(), Error> {
     if password.is_empty() {
         return Err(Error { code: 2, message: "empty password".into() });
     }
-    // Through its prompt, which asks twice: an argument would show up in ps.
-    let mut child = Command::new("ksmbd.adduser")
-        .args(["-C", "/run/ts201/ksmbd.conf", "-P", PASSWORDS, user])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| failed(format!("ksmbd.adduser: {e}")))?;
-    let mut input = child.stdin.take().expect("piped");
-    write!(input, "{password}\n{password}\n").map_err(|e| failed(e.to_string()))?;
-    drop(input);
-    let status = child.wait().map_err(|e| failed(e.to_string()))?;
-    if !status.success() {
-        return Err(failed(format!("ksmbd.adduser: {status}")));
-    }
-    Ok(())
+    apply::set_smb_password(PASSWORDS, user, password).map_err(failed)
 }
 
 const SOCKET: &str = "/run/ts201/web.sock";
@@ -195,6 +180,10 @@ const SOCKET: &str = "/run/ts201/web.sock";
 /// The device the web interface runs on.
 struct Device;
 impl ui::System for Device {
+    fn set_password(&self, user: &str, password: &str) -> Result<(), String> {
+        apply::set_smb_password(PASSWORDS, user, password)
+    }
+
     fn apply(&self) -> Result<Vec<String>, Vec<String>> {
         apply::apply_live(Path::new(CONFIG))
     }

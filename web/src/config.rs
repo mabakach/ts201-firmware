@@ -84,7 +84,8 @@ struct NetworkKeys {
     dns: Vec<Ipv4Addr>,
 }
 
-fn valid_name(name: &str) -> bool {
+/// Whether the text may be the name of a user or share at all.
+pub fn valid_name(name: &str) -> bool {
     name.len() <= 32
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-".contains(c))
