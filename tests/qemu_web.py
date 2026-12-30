@@ -171,6 +171,45 @@ def share_checks(checks: Checks, guest: Guest) -> None:
     checks.check("anna writes and reads over SMB", done.startswith("rc=0"), done)
 
 
+def confirmed(browser: Browser, path: str, fields: dict) -> int:
+    """Send a destroying action and type the word; the status of the answer."""
+    browser.open("/storage")
+    body = browser.open(path, fields)[2]
+    once = re.search(r'name="once" value="([^"]*)"', body)
+    if not once:
+        print(body)
+        return 0
+    return browser.open(path, {"once": once.group(1), "confirm": "LÖSCHEN"})[0]
+
+
+def finished(browser: Browser, pattern: str, patience: int) -> tuple[bool, str]:
+    """Wait until no action runs and the page matches."""
+    deadline = time.monotonic() + patience
+    while True:
+        body = browser.open("/storage")[2]
+        if "läuft" not in body and re.search(pattern, body):
+            return True, ""
+        if time.monotonic() > deadline:
+            return False, body
+        time.sleep(5)
+
+
+def storage_checks(checks: Checks, guest: Guest) -> None:
+    browser = Browser()
+    login(checks, browser, PASSWORD, 303)
+    status = confirmed(browser, "/storage/destroy", {"volume": "1"})
+    checks.check("destroy is confirmed", status == 303, status)
+    checks.check("the volume is gone", *finished(browser, "Keine Volumes", 180))
+    status = confirmed(browser, "/storage/create",
+                       {"mode": "raid1", "disk_sdc": "on", "disk_sdd": "on"})
+    checks.check("create is confirmed", status == 303, status)
+    checks.check("the mirror becomes clean", *finished(browser, "raid1, in Ordnung", 900))
+    checks.expect(guest, "grep ' /data/vol1 ' /proc/mounts", r"^/dev/md1 ")
+    status = confirmed(browser, "/storage/destroy", {"volume": "1"})
+    checks.check("the mirror is destroyed", status == 303, status)
+    checks.check("no volume is left", *finished(browser, "Keine Volumes", 180))
+
+
 def certificate() -> str:
     try:
         return ssl.get_server_certificate(("127.0.0.1", HTTPS), timeout=60)
@@ -182,7 +221,8 @@ def main() -> int:
     checks = Checks()
     config = blank("/tmp/config.img", 64)
     subprocess.run([MKFS, "-q", "-F", "-L", "ts201-config", config], check=True)
-    disks = [ROOT, config, blank("/tmp/data.img", 2048)]
+    disks = [ROOT, config, blank("/tmp/data.img", 2048),
+             blank("/tmp/more.img", 2048)]
     try:
         with Guest(disks, snapshot=False, forward=FORWARD) as guest:
             status, _, body = fetch(f"https://127.0.0.1:{HTTPS}/")
@@ -198,6 +238,7 @@ def main() -> int:
             checks.expect(guest, "ls -ld /config/tls/key.pem", r"^-rw------- ")
             login_checks(checks, guest)
             share_checks(checks, guest)
+            storage_checks(checks, guest)
             network_checks(checks, guest)
             guest.shutdown()
         with Guest(disks, snapshot=False, forward=FORWARD) as guest:

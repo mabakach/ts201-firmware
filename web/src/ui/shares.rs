@@ -15,6 +15,10 @@ fn change(
     if network::pending(state) {
         return Err("Zuerst die neuen Netzeinstellungen bestätigen oder abwarten.".into());
     }
+    // A volume is just coming or going; its end applies the configuration.
+    if state.jobs.busy() {
+        return Err("Zuerst den laufenden Vorgang auf den Platten abwarten.".into());
+    }
     let mut config = apply::load(&state.config).map_err(|errors| errors.join("; "))?;
     edit(&mut config)?;
     state.save(&config)?;

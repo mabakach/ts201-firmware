@@ -1,31 +1,43 @@
 //! The pages of the web interface.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use crate::apply;
 use crate::config;
+use crate::storage::{Inventory, Smart};
 use crate::http::{Request, Response};
 
 mod auth;
 pub mod html;
 mod network;
 mod shares;
+mod storage;
+
+pub use storage::Action;
 
 /// Everything the pages do to the device; tests use a fake.
-pub trait System: Send {
+pub trait System: Send + Sync {
     /// The SHA-512 crypt of the password with this salt.
     fn hash(&self, password: &str, salt: &str) -> Result<String, String>;
     /// Make the running system follow the configuration file.
     fn apply(&self) -> Result<Vec<String>, Vec<String>>;
     /// The password of a user of the file shares.
     fn set_password(&self, user: &str, password: &str) -> Result<(), String>;
+    fn inventory(&self) -> Result<Inventory, String>;
+    /// Run an action on the disks; takes its time.
+    fn storage(&self, action: &Action) -> Result<(), String>;
+    fn health(&self, disk: &str) -> Smart;
+    /// Used and total space of a mounted volume, as text.
+    fn usage(&self, volume: u8) -> Option<String>;
 }
 
 pub struct State {
     config: PathBuf,
     root: PathBuf,
-    system: Box<dyn System>,
+    system: Arc<dyn System>,
+    jobs: storage::Jobs,
     sessions: auth::Sessions,
     /// When an unconfirmed network change is taken back.
     revert_at: Option<Instant>,
@@ -34,11 +46,17 @@ pub struct State {
 impl State {
     pub fn new(config: PathBuf, root: PathBuf, system: Box<dyn System>) -> State {
         let mut state =
-            State { config, root, system, sessions: auth::Sessions::new(), revert_at: None };
+            State { config, root, system: system.into(), jobs: Default::default(),
+                    sessions: auth::Sessions::new(), revert_at: None };
         if network::pending(&state) {
             state.revert_at = Some(Instant::now() + network::CONFIRM);
         }
         state
+    }
+
+    /// Wait for the running action on the disks, if any.
+    pub fn wait(&mut self) {
+        self.jobs.wait();
     }
 
     /// What has to happen when its time comes; called every second.
@@ -79,7 +97,8 @@ fn redirect(target: &str) -> Response {
 fn start(state: &State, csrf: &str) -> Response {
     let logout = format!(
         "{}<ul><li><a href=\"/network\">Netzwerk</a></li><li><a href=\"/users\">Benutzer</a></li>\
-         <li><a href=\"/shares\">Freigaben</a></li></ul>\n{}",
+         <li><a href=\"/shares\">Freigaben</a></li>\
+         <li><a href=\"/storage\">Platten</a></li></ul>\n{}",
         network::notice(state, csrf),
         html::form("/logout", csrf, "<p><button>Abmelden</button></p>")
     );
@@ -128,6 +147,10 @@ pub fn handle_at(state: &mut State, request: &Request, now: Instant) -> Response
         ("GET", "/users") => shares::users(state, &csrf, ""),
         ("POST", "/users/add" | "/users/password" | "/users/delete") => {
             shares::submit_user(state, request, &csrf)
+        }
+        ("GET", "/storage") => storage::show(state, &csrf),
+        ("POST", "/storage/create" | "/storage/replace" | "/storage/destroy") => {
+            storage::submit(state, request, &csrf)
         }
         ("GET", "/shares") => shares::shares(state, &csrf, ""),
         ("POST", "/shares/save" | "/shares/delete") => shares::submit_share(state, request, &csrf),

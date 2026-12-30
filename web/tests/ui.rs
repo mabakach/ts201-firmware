@@ -5,11 +5,16 @@ use std::time::{Duration, Instant};
 
 use ts201_web::config::{default_address, parse, Config};
 use ts201_web::http::{Request, Response};
-use ts201_web::ui::{handle_at, html, State, System};
+use ts201_web::storage::{Disk, Health, Inventory, Mode, Smart, Volume};
+use ts201_web::ui::{handle_at, html, Action, State, System};
 
 /// Records what the pages ask of the device.
 #[derive(Clone, Default)]
-struct Fake(Arc<Mutex<Vec<String>>>);
+struct Fake(
+    Arc<Mutex<Vec<String>>>,
+    /// Held by a test to keep a storage action running.
+    Arc<Mutex<()>>,
+);
 
 impl System for Fake {
     fn hash(&self, password: &str, salt: &str) -> Result<String, String> {
@@ -20,6 +25,38 @@ impl System for Fake {
     fn apply(&self) -> Result<Vec<String>, Vec<String>> {
         self.0.lock().unwrap().push("apply".into());
         Ok(vec![])
+    }
+
+    fn inventory(&self) -> Result<Inventory, String> {
+        let disk = |name: &str, model: &str, volume| Disk {
+            name: name.into(), bytes: 2_000_398_934_016, model: model.into(), volume, foreign: false,
+        };
+        let volume = |index, mode, health, disks: &[&str]| Volume {
+            index, mode, health, disks: disks.iter().map(|d| d.to_string()).collect(), failed: vec![],
+        };
+        Ok(Inventory {
+            disks: vec![disk("sda", "WD <Red>", Some(1)), disk("sdb", "Seagate", Some(2)),
+                        disk("sdc", "Empty One", None), disk("sdd", "Empty Two", None)],
+            volumes: vec![volume(1, Mode::Raid1, Health::Degraded, &["sda"]),
+                          volume(2, Mode::Raid0, Health::Incomplete, &["sdb"])],
+        })
+    }
+
+    fn storage(&self, action: &Action) -> Result<(), String> {
+        let _running = self.1.lock().unwrap();
+        self.0.lock().unwrap().push(format!("{action:?}"));
+        match action {
+            Action::Destroy { volume: 2 } => Err("vol2: busy".into()),
+            _ => Ok(()),
+        }
+    }
+
+    fn health(&self, _disk: &str) -> Smart {
+        Smart::Failed
+    }
+
+    fn usage(&self, _volume: u8) -> Option<String> {
+        Some("12G von 1.8T".into())
     }
 
     fn set_password(&self, user: &str, password: &str) -> Result<(), String> {
@@ -404,4 +441,124 @@ fn nothing_else_changes_while_a_network_change_is_open() {
     let body = browser.add_user("bert").body;
     assert!(body.contains("role=\"alert\""), "{body}");
     assert_eq!(browser.file("ts201.conf"), before);
+}
+
+/// The token of the confirmation page just shown.
+fn once(response: &Response) -> String {
+    let rest = response.body.split("name=\"once\" value=\"").nth(1).expect("a confirmation page");
+    rest.split('"').next().unwrap().to_string()
+}
+
+impl Browser {
+    fn confirm(&mut self, path: &str, once: &str, word: &str) -> Response {
+        self.post(path, &[("once", once), ("confirm", word)])
+    }
+
+    fn actions(&self) -> Vec<String> {
+        let calls = self.calls.0.lock().unwrap();
+        calls.iter().filter(|c| c.contains('{')).cloned().collect()
+    }
+}
+
+#[test]
+fn the_storage_page_shows_disks_and_volumes() {
+    let mut browser = Browser::logged_in("storage", "");
+    let body = browser.get("/storage").body;
+    for part in ["WD &lt;Red&gt;", "Seagate", "eingeschränkt", "unvollständig", "12G von 1.8T",
+                 "Fehler gemeldet", "2.0 TB"] {
+        assert!(body.contains(part), "{part} in {body}");
+    }
+    assert!(!body.contains("<Red>"));
+    // A degraded mirror takes a new disk, an incomplete volume can only go.
+    assert!(body.contains("name=\"volume\" value=\"1\""));
+    assert_eq!(body.matches("action=\"/storage/replace\"").count(), 1);
+    assert_eq!(body.matches("action=\"/storage/destroy\"").count(), 2);
+    // Only free disks are offered.
+    assert!(body.contains("disk_sdc") && !body.contains("disk_sda"));
+}
+
+#[test]
+fn nothing_is_erased_without_the_word() {
+    let mut browser = Browser::logged_in("unconfirmed", "");
+    let page = browser.post("/storage/create", &[("mode", "raid1"), ("disk_sdc", "on"), ("disk_sdd", "on")]);
+    for part in ["LÖSCHEN", "Empty One", "Empty Two", "2.0 TB"] {
+        assert!(page.body.contains(part), "{part} in {}", page.body);
+    }
+    assert!(!page.body.contains("Seagate"));
+    let token = once(&page);
+    for word in ["", "löschen", "ja"] {
+        browser.confirm("/storage/create", &token, word);
+    }
+    browser.state.wait();
+    assert!(browser.actions().is_empty());
+}
+
+#[test]
+fn a_confirmation_counts_once() {
+    let mut browser = Browser::logged_in("once", "");
+    let page = browser.post("/storage/create", &[("mode", "raid1"), ("disk_sdc", "on"), ("disk_sdd", "on")]);
+    let token = once(&page);
+    assert_eq!(location(&browser.confirm("/storage/create", &token, "LÖSCHEN")), (303, "/storage"));
+    browser.state.wait();
+    assert_eq!(browser.actions(), ["Create { mode: Raid1, disks: [\"sdc\", \"sdd\"] }"]);
+    // The shares follow the volumes.
+    assert_eq!(browser.applied(), 1);
+    assert_eq!(browser.confirm("/storage/create", &token, "LÖSCHEN").status, 409);
+    assert_eq!(browser.confirm("/storage/create", "guessed", "LÖSCHEN").status, 409);
+    browser.state.wait();
+    assert_eq!(browser.actions().len(), 1);
+}
+
+#[test]
+fn a_failure_is_shown() {
+    let mut browser = Browser::logged_in("failure", "");
+    let page = browser.post("/storage/destroy", &[("volume", "2")]);
+    assert!(page.body.contains("Seagate"), "{}", page.body);
+    browser.confirm("/storage/destroy", &once(&page), "LÖSCHEN");
+    browser.state.wait();
+    let body = browser.get("/storage").body;
+    assert!(body.contains("vol2: busy"), "{body}");
+}
+
+#[test]
+fn a_new_disk_for_a_mirror_is_confirmed_too() {
+    let mut browser = Browser::logged_in("replace", "");
+    let page = browser.post("/storage/replace", &[("volume", "1"), ("disk", "sdc")]);
+    assert!(page.body.contains("Empty One"), "{}", page.body);
+    browser.confirm("/storage/replace", &once(&page), "LÖSCHEN");
+    browser.state.wait();
+    assert_eq!(browser.actions(), ["Replace { volume: 1, disk: \"sdc\" }"]);
+}
+
+#[test]
+fn only_one_action_runs_at_a_time() {
+    let mut browser = Browser::logged_in("busy", "");
+    let first = once(&browser.post("/storage/destroy", &[("volume", "1")]));
+    let second = once(&browser.post("/storage/destroy", &[("volume", "2")]));
+    let gate = browser.calls.1.clone();
+    let running = gate.lock().unwrap();
+    browser.confirm("/storage/destroy", &first, "LÖSCHEN");
+    assert_eq!(browser.confirm("/storage/destroy", &second, "LÖSCHEN").status, 409);
+    let body = browser.get("/storage").body;
+    assert!(body.contains("läuft"), "{body}");
+    assert!(browser.add_user("bert").body.contains("role=\"alert\""));
+    drop(running);
+    browser.state.wait();
+    assert_eq!(browser.actions(), ["Destroy { volume: 1 }"]);
+}
+
+#[test]
+fn a_wrong_choice_is_refused() {
+    let mut browser = Browser::logged_in("choice", "");
+    for (path, fields) in [
+        ("/storage/create", vec![("mode", "raid5"), ("disk_sdc", "on")]),
+        ("/storage/create", vec![("mode", "raid1"), ("disk_sdc", "on")]),
+        ("/storage/create", vec![("mode", "single")]),
+        ("/storage/replace", vec![("volume", "1"), ("disk", "nonsense")]),
+        ("/storage/destroy", vec![("volume", "9")]),
+    ] {
+        let body = browser.post(path, &fields).body;
+        assert!(body.contains("role=\"alert\""), "{path} {fields:?}: {body}");
+        assert!(!body.contains("name=\"once\""));
+    }
 }

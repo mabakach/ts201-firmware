@@ -76,6 +76,10 @@ Passwort vergessen: per SSH anmelden und `rm /config/web/password` ausführen. D
 
 Unter „Netzwerk“ lassen sich Name, DHCP oder feste Adresse, Gateway und DNS ändern. Eine neue Adresse gilt erst, wenn sie innert 90 Sekunden in der Oberfläche unter der neuen Adresse bestätigt wird (dort neu anmelden). Sonst, auch nach einem Neustart, gilt wieder die vorige. Eine reine Namensänderung gilt sofort.
 
+## Platten
+
+Unter „Platten“ stehen Platten mit SMART-Zustand und die Volumes mit Zustand und Belegung. Volumes lassen sich anlegen, löschen und, bei einem eingeschränkten RAID 1, mit einer neuen Platte ergänzen. Jede löschende Aktion zeigt zuerst die betroffenen Platten und verlangt das Wort `LÖSCHEN`. Während eines Vorgangs nimmt die Oberfläche keine weitere Änderung an Platten, Benutzern und Freigaben an.
+
 ## Benutzer und Freigaben
 
 In der Oberfläche unter „Benutzer“ und „Freigaben“. Passwörter für SMB brauchen dort mindestens 8 Zeichen. Das Löschen einer Freigabe lässt die Dateien liegen. Solange eine Netzänderung nicht bestätigt ist, lassen sich Benutzer und Freigaben nicht ändern.

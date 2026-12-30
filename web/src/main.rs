@@ -180,6 +180,36 @@ const SOCKET: &str = "/run/ts201/web.sock";
 /// The device the web interface runs on.
 struct Device;
 impl ui::System for Device {
+    fn inventory(&self) -> Result<storage::Inventory, String> {
+        storage::list().map_err(|e| e.message)
+    }
+
+    fn storage(&self, action: &ui::Action) -> Result<(), String> {
+        match action {
+            ui::Action::Create { mode, disks } => storage::create(*mode, disks),
+            ui::Action::Replace { volume, disk } => storage::replace(*volume, disk),
+            ui::Action::Destroy { volume } => storage::destroy(*volume),
+        }
+        .map_err(|e| e.message)
+    }
+
+    fn health(&self, disk: &str) -> Smart {
+        storage::disk_health(disk)
+    }
+
+    fn usage(&self, volume: u8) -> Option<String> {
+        let point = format!("/data/vol{volume}");
+        let out = Command::new("df").args(["-h", &point]).output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        // Filesystem Size Used Available Use% Mounted on; an unmounted volume
+        // would report the file system below it.
+        let fields: Vec<&str> = text.lines().last()?.split_whitespace().collect();
+        match fields.as_slice() {
+            [.., size, used, _, _, mounted] if *mounted == point => Some(format!("{used} von {size}")),
+            _ => None,
+        }
+    }
+
     fn set_password(&self, user: &str, password: &str) -> Result<(), String> {
         apply::set_smb_password(PASSWORDS, user, password)
     }
