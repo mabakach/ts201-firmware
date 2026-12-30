@@ -20,7 +20,12 @@ Alles liegt danach nur im Arbeitsspeicher. Aus- und Einschalten führt zurück z
 
        kermit + scripts/send-kernel.ksc /dev/cu.usbserial-XXXX local/cuImage.ts201
 
-   Die Übertragung schafft etwa 11 KB/s, bei 6 MB also rund 10 Minuten.
+   Die Übertragung schafft etwa 9 KB/s, bei 6 MB also rund 11 Minuten.
+
+   Während der Übertragung zeigt `kermit` den Fortschritt (hier bei 68 %; angezeigte Rate 9044 Zeichen/s):
+
+   ![kermit während der Übertragung des Abbilds](bilder/upload-kermit.png)
+
 7. picocom wieder starten, dann `iminfo 2000000`. Erwartet: `Verifying Checksum ... OK`.
 8. `setenv bootargs console=ttyS0,115200` (ohne `saveenv`), dann `bootm 2000000`.
 
