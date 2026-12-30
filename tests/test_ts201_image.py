@@ -68,6 +68,8 @@ def main() -> int:
     linux = next(Path("/output/build").glob("linux-[0-9]*"))
     board = (linux / "arch/powerpc/platforms/embedded6xx/ts201.c").read_text()
     check("board code creates a device for the flash", '"cfi-flash"' in board)
+    check("board code enables the UART of the microcontroller",
+          "out_8(uart + TS201_DCR, TS201_DCR_DUART)" in board)
     tree = subprocess.run(
         [linux / "scripts/dtc/dtc", "-q", "-I", "dtb", "-O", "dts",
          linux / "arch/powerpc/boot/dts/ts201.dtb"],
