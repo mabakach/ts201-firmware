@@ -7,7 +7,7 @@ use crate::http::{Request, Response};
 use super::{auth, html, network, page, State};
 
 /// Change the file and make the system follow. Returns the warnings of apply.
-fn change(
+pub fn change(
     state: &mut State,
     edit: impl FnOnce(&mut Config) -> Result<(), String>,
 ) -> Result<Vec<String>, String> {

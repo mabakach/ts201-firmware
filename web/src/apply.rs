@@ -217,6 +217,7 @@ fn outputs(config: &Config, root: &Path) -> Result<(Vec<Output>, Vec<String>), S
         file("hostname", 0o644, format!("{}\n", config.hostname)),
         file("interfaces", 0o644, interfaces(config)),
         file("authorized_keys", 0o600, keys),
+        file("ntp.conf", 0o644, config.ntp.iter().map(|s| format!("server {s}\n")).collect()),
     ];
     outputs.extend(avahi(config));
     if let Network::Dhcp { fallback } = &config.network {
@@ -293,6 +294,7 @@ pub fn apply_live(config_path: &Path) -> Result<Vec<String>, Vec<String>> {
 
     run("hostname", &[&config.hostname], &mut warnings);
     run("/etc/init.d/S50avahi-daemon", &["restart"], &mut warnings);
+    run("/etc/init.d/S49ntp", &["restart"], &mut warnings);
     run("/etc/init.d/S50dropbear", &["restart"], &mut warnings);
     run("/etc/init.d/S60ksmbd", &["restart"], &mut warnings);
     if new_network {

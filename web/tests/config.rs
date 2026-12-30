@@ -148,3 +148,15 @@ fn the_default_fallback_is_not_written_to_the_file() {
     let text = serialize(&parse("").unwrap());
     assert!(!text.contains("address") && !text.contains("gateway") && !text.contains("dns"), "{text}");
 }
+
+#[test]
+fn time_servers_are_read_and_written_back() {
+    assert_eq!(parse("").unwrap().ntp, ["pool.ntp.org"]);
+    assert!(!serialize(&parse("").unwrap()).contains("[time]"));
+    let config = parse("[time]\nserver = 192.168.1.1\nserver = ch.pool.ntp.org\n").unwrap();
+    assert_eq!(config.ntp, ["192.168.1.1", "ch.pool.ntp.org"]);
+    assert_eq!(parse(&serialize(&config)), Ok(config));
+    for server in ["a b", "a;b", "-x", "$(x)"] {
+        assert!(parse(&format!("[time]\nserver = {server}\n")).is_err(), "{server}");
+    }
+}

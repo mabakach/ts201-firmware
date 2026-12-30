@@ -8,6 +8,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import tempfile
+from pathlib import Path
 
 import pexpect
 
@@ -210,6 +212,33 @@ def storage_checks(checks: Checks, guest: Guest) -> None:
     checks.check("no volume is left", *finished(browser, "Keine Volumes", 180))
 
 
+def system_checks(checks: Checks, guest: Guest) -> None:
+    """Ends the guest: the last thing is a restart from the page."""
+    browser = Browser()
+    login(checks, browser, PASSWORD, 303)
+    checks.expect(guest, "ps | grep '[n]tpd'", r"-p pool\.ntp\.org")
+    with tempfile.TemporaryDirectory() as directory:
+        key = Path(directory, "key")
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+                       check=True)
+        browser.open("/system")
+        status, _, body = browser.open(
+            "/system/ssh", {"enabled": "on", "keys": key.with_suffix(".pub").read_text()})
+        checks.check("key stored", status == 200 and "Gespeichert" in body, (status, body))
+        time.sleep(3)
+        done = guest.ssh("-i", str(key), command="echo in")
+        checks.check("the key from the page may log in", done.stdout.strip() == "in",
+                     done.stderr)
+    browser.open("/system")
+    status, _, body = browser.open("/system/clock", {"time": "2031-02-03 04:05"})
+    checks.check("clock set", status == 200 and "2031-02-03 04:0" in body, (status, body))
+    checks.expect(guest, "date -u +%Y", r"^2031$")
+    browser.open("/system")
+    status = browser.open("/system/power", {"action": "reboot", "sure": "yes"})[0]
+    checks.check("restart from the page", status == 200, status)
+    guest.expect(pexpect.EOF)
+
+
 def certificate() -> str:
     try:
         return ssl.get_server_certificate(("127.0.0.1", HTTPS), timeout=60)
@@ -248,6 +277,7 @@ def main() -> int:
             login(checks, Browser(), PASSWORD, 303)
             checks.expect(guest, "ip -4 addr show eth0", r"inet 10\.0\.2\.15/24")
             checks.expect(guest, "ls /config/ts201.conf* | grep -c previous", r"^0$")
+            system_checks(checks, guest)
     except (pexpect.TIMEOUT, pexpect.EOF) as error:
         checks.check("guest answers", False, type(error).__name__)
     return checks.result()

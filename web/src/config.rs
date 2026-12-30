@@ -8,6 +8,8 @@ pub struct Config {
     pub hostname: String,
     pub network: Network,
     pub ssh: Ssh,
+    /// Time servers.
+    pub ntp: Vec<String>,
     pub users: Vec<User>,
     pub shares: Vec<Share>,
 }
@@ -60,6 +62,7 @@ const RESERVED_USERS: [&str; 11] = [
 ];
 /// Section names with a meaning of their own in the SMB server.
 const RESERVED_SHARES: [&str; 4] = ["root", "nas", "global", "homes"];
+const NTP_DEFAULT: &str = "pool.ntp.org";
 const UIDS: std::ops::RangeInclusive<u32> = 1000..=60000;
 /// Set when the image is built (local/network.conf), checked by build.rs.
 const FALLBACK_ADDRESS: Option<&str> = option_env!("TS201_FALLBACK_ADDRESS");
@@ -71,6 +74,7 @@ enum Section {
     Top,
     Network,
     Ssh,
+    Time,
     User,
     Share,
     Unknown,
@@ -98,7 +102,15 @@ fn valid_hostname(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-fn valid_key(key: &str) -> bool {
+/// A host name or an address: it becomes an argument of ntpd.
+fn valid_server(name: &str) -> bool {
+    (1..=253).contains(&name.len())
+        && !name.starts_with('-')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c))
+}
+
+/// Whether the text is a public key dropbear may take.
+pub fn valid_key(key: &str) -> bool {
     ["ssh-ed25519 ", "ssh-rsa "].iter().any(|kind| {
         key.strip_prefix(kind).is_some_and(|rest| !rest.trim().is_empty())
     }) && !key.chars().any(char::is_control)
@@ -133,6 +145,7 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
         hostname: "ts201".into(),
         network: Network::Dhcp { fallback: default_address() },
         ssh: Ssh { enabled: true, keys: Vec::new() },
+        ntp: Vec::new(),
         users: Vec::new(),
         shares: Vec::new(),
     };
@@ -156,6 +169,7 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
             section = match header.split_once(' ') {
                 None if header == "network" => Section::Network,
                 None if header == "ssh" => Section::Ssh,
+                None if header == "time" => Section::Time,
                 Some(("user", name)) => {
                     if !valid_name(name) || RESERVED_USERS.contains(&name) {
                         wrong(format!("user name not allowed: {name}"));
@@ -237,6 +251,12 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
                 }
                 config.ssh.keys.push(value.into());
             }
+            (Section::Time, "server") => {
+                if !valid_server(value) {
+                    wrong("server: a host name or an address".into());
+                }
+                config.ntp.push(value.into());
+            }
             (Section::User, "uid") => {
                 let index = config.users.len() - 1;
                 user_lines[index].1 = true;
@@ -307,6 +327,9 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
         Network::Dhcp { fallback: chosen }
     };
 
+    if config.ntp.is_empty() {
+        config.ntp.push(NTP_DEFAULT.into());
+    }
     if errors.is_empty() {
         Ok(config)
     } else {
@@ -339,6 +362,10 @@ pub fn serialize(config: &Config) -> String {
     lines.push("[ssh]".into());
     lines.push(format!("enabled = {}", if config.ssh.enabled { "yes" } else { "no" }));
     lines.extend(config.ssh.keys.iter().map(|key| format!("key = {key}")));
+    if config.ntp != [NTP_DEFAULT] {
+        lines.push("[time]".into());
+        lines.extend(config.ntp.iter().map(|server| format!("server = {server}")));
+    }
     for user in &config.users {
         lines.push(format!("[user {}]", user.name));
         lines.push(format!("uid = {}", user.uid));

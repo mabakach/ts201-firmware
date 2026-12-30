@@ -20,11 +20,13 @@ Die Platten tragen nur Daten. Das System läuft auch ohne Platten.
 | Ort | Art | Inhalt |
 |---|---|---|
 | `/` | SquashFS, nur lesbar | System |
-| `/config` | JFFS2 am Gerät; in QEMU Platte mit Label `ts201-config`; sonst tmpfs mit Warnung | `ts201.conf`, SSH-Schlüssel, SMB-Passwörter |
+| `/config` | JFFS2 am Gerät; in QEMU Platte mit Label `ts201-config`; sonst tmpfs mit Warnung | `ts201.conf`, SSH-Schlüssel, SMB-Passwörter, Passwort und Zertifikat der Oberfläche |
 | `/run/ts201` | tmpfs | erzeugte Dateien der Dienste |
 | `/data/vol1`, `/data/vol2` | ext4 | Daten |
 
-Startreihenfolge: `S05storage` (Volumes), `S30persist` (Schlüssel), `S35apply` (Konfiguration), `S40network`, `S45monitor` (RAID-Überwachung), `S50dropbear`, `S60ksmbd`.
+Startreihenfolge: `S05storage` (Volumes), `S30persist` (Schlüssel), `S35apply` (Konfiguration), `S40network`, `S40tls` (Zertifikat), `S45monitor` (RAID-Überwachung), `S49ntp`, `S50avahi-daemon`, `S50dropbear`, `S50lighttpd`, `S55web`, `S60ksmbd`.
+
+`lighttpd` (Benutzer `www-data`) macht HTTPS und reicht an `ts201-web serve` (root) über `/run/ts201/web.sock` weiter.
 
 ## Verzeichnisse im Repo
 
@@ -45,4 +47,4 @@ Nicht im Git: `local/` (Schlüssel, Geräte-Image), `orig/` (Sicherungen, Datenb
 - SSH nur mit Schlüssel; das System-Image enthält weder Schlüssel noch Passwörter.
 - Die serielle Konsole meldet `root` ohne Passwort an: wer das Gerät öffnen kann, hat Vollzugriff.
 - Das Gerät ist für das lokale Netz gedacht, nicht für das Internet.
-- Im Image läuft derzeit auch `lighttpd` mit seiner Standardkonfiguration; es ist für die spätere Weboberfläche vorgesehen.
+- Die Weboberfläche hat ein Passwort, Sitzungen verfallen nach 30 Minuten; das Zertifikat ist selbst ausgestellt. Bis das erste Passwort vergeben ist, kann es jeder im Netz vergeben.

@@ -14,6 +14,7 @@ pub mod html;
 mod network;
 mod shares;
 mod storage;
+mod system;
 
 pub use storage::Action;
 
@@ -31,6 +32,12 @@ pub trait System: Send + Sync {
     fn health(&self, disk: &str) -> Smart;
     /// Used and total space of a mounted volume, as text.
     fn usage(&self, volume: u8) -> Option<String>;
+    /// The time in UTC, as "2026-01-02 03:04".
+    fn now(&self) -> String;
+    /// Set the clock; the time has the form of now().
+    fn set_time(&self, time: &str) -> Result<(), String>;
+    /// Restart or power off, a moment after the answer has left.
+    fn power(&self, reboot: bool) -> Result<(), String>;
 }
 
 pub struct State {
@@ -98,7 +105,8 @@ fn start(state: &State, csrf: &str) -> Response {
     let logout = format!(
         "{}<ul><li><a href=\"/network\">Netzwerk</a></li><li><a href=\"/users\">Benutzer</a></li>\
          <li><a href=\"/shares\">Freigaben</a></li>\
-         <li><a href=\"/storage\">Platten</a></li></ul>\n{}",
+         <li><a href=\"/storage\">Platten</a></li>\
+         <li><a href=\"/system\">System</a></li></ul>\n{}",
         network::notice(state, csrf),
         html::form("/logout", csrf, "<p><button>Abmelden</button></p>")
     );
@@ -147,6 +155,10 @@ pub fn handle_at(state: &mut State, request: &Request, now: Instant) -> Response
         ("GET", "/users") => shares::users(state, &csrf, ""),
         ("POST", "/users/add" | "/users/password" | "/users/delete") => {
             shares::submit_user(state, request, &csrf)
+        }
+        ("GET", "/system") => system::show(state, &csrf, ""),
+        ("POST", "/system/ssh" | "/system/time" | "/system/clock" | "/system/password" | "/system/power") => {
+            system::submit(state, request, &csrf, now)
         }
         ("GET", "/storage") => storage::show(state, &csrf),
         ("POST", "/storage/create" | "/storage/replace" | "/storage/destroy") => {

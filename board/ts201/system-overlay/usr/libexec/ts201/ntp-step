@@ -1,0 +1,6 @@
+#!/bin/sh
+# Called by ntpd: after it set the clock, write it to the hardware clock.
+case $1 in
+    step | periodic) hwclock -w -u 2>/dev/null ;;
+esac
+exit 0

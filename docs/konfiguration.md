@@ -34,6 +34,7 @@ rw = anna
 | | `dns` | IPv4-Adressen, mit Leerzeichen getrennt | bei `dhcp`: Rückfall-DNS, sonst keine |
 | `[ssh]` | `enabled` | `yes`, `no` | `yes` |
 | | `key` | `ssh-ed25519 …` oder `ssh-rsa …`, mehrfach möglich | keine |
+| `[time]` | `server` | Zeitserver (Name oder Adresse), mehrfach möglich | `pool.ntp.org` |
 | `[user NAME]` | `uid` | 1000 bis 60000, eindeutig, nötig | |
 | `[share NAME]` | `volume` | `1`, `2` | `1` |
 | | `rw`, `ro` | Namen vorhandener Benutzer | niemand |

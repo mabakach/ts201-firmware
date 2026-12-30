@@ -176,6 +176,25 @@ pub fn login(state: &mut State, request: &Request, now: Instant) -> Response {
     state.sessions.start(now)
 }
 
+/// Change the password; only the session of the request stays.
+pub fn change(state: &mut State, request: &Request, now: Instant) -> Result<(), String> {
+    if state.sessions.locked.is_some_and(|until| now < until) {
+        return Err("Bitte kurz warten und nochmals versuchen.".into());
+    }
+    if !verify(state, request.field("old")) {
+        state.sessions.locked = Some(now + PAUSE);
+        return Err("Das alte Passwort ist falsch.".into());
+    }
+    let password = request.field("password");
+    if let Some(reason) = unfit(password, request.field("repeat")) {
+        return Err(reason.into());
+    }
+    store(state, password)?;
+    let own = cookie(request).unwrap_or_default();
+    state.sessions.open.retain(|token, _| token == own);
+    Ok(())
+}
+
 pub fn logout(state: &mut State, request: &Request) -> Response {
     if let Some(token) = cookie(request) {
         state.sessions.open.remove(token);

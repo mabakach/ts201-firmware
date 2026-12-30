@@ -1,0 +1,2 @@
+# BusyBox tools needed on top of Buildroot's selection.
+CONFIG_NTPD=y

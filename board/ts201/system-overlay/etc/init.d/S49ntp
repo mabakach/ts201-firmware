@@ -1,0 +1,24 @@
+#!/bin/sh
+# Get the time from the configured servers and keep the hardware clock with it.
+
+PIDFILE=/run/ntpd.pid
+
+start() {
+    servers=$(sed -n 's/^server \(.*\)/-p \1/p' /run/ts201/ntp.conf)
+    # Word splitting is wanted: the names passed the checks of ts201-web.
+    start-stop-daemon -S -q -b -m -p "$PIDFILE" --exec /usr/sbin/ntpd -- \
+        -n $servers -S /usr/libexec/ts201/ntp-step
+}
+
+stop() {
+    start-stop-daemon -K -q -p "$PIDFILE" 2>/dev/null || true
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart | reload)
+        stop
+        start
+        ;;
+esac

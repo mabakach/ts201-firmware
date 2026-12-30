@@ -59,6 +59,20 @@ impl System for Fake {
         Some("12G von 1.8T".into())
     }
 
+    fn now(&self) -> String {
+        "2026-01-02 03:04".into()
+    }
+
+    fn set_time(&self, time: &str) -> Result<(), String> {
+        self.0.lock().unwrap().push(format!("time {time}"));
+        Ok(())
+    }
+
+    fn power(&self, reboot: bool) -> Result<(), String> {
+        self.0.lock().unwrap().push(format!("power reboot={reboot}"));
+        Ok(())
+    }
+
     fn set_password(&self, user: &str, password: &str) -> Result<(), String> {
         self.0.lock().unwrap().push(format!("password {user} {password}"));
         Ok(())
@@ -561,4 +575,79 @@ fn a_wrong_choice_is_refused() {
         assert!(body.contains("role=\"alert\""), "{path} {fields:?}: {body}");
         assert!(!body.contains("name=\"once\""));
     }
+}
+
+const KEY: &str = "ssh-ed25519 AAAAC3Nz me@host";
+
+#[test]
+fn ssh_is_switched_and_takes_keys() {
+    let mut browser = Browser::logged_in("ssh", PEOPLE);
+    let body = browser.get("/system").body;
+    assert!(body.contains("name=\"enabled\" checked"), "{body}");
+    browser.post("/system/ssh", &[("keys", &format!("{KEY}\r\n\r\nssh-rsa BBBB x\r\n"))]);
+    let config = browser.config();
+    assert!(!config.ssh.enabled);
+    assert_eq!(config.ssh.keys, [KEY, "ssh-rsa BBBB x"]);
+    assert!(browser.get("/system").body.contains(KEY));
+}
+
+#[test]
+fn a_text_that_is_no_key_is_refused() {
+    let mut browser = Browser::logged_in("badkey", PEOPLE);
+    for keys in ["ssh-dss AAAA", "[user x]", "ssh-ed25519 AAAA\r\nuid = 1"] {
+        let body = browser.post("/system/ssh", &[("enabled", "on"), ("keys", keys)]).body;
+        assert!(body.contains("role=\"alert\""), "{keys:?}: {body}");
+    }
+    assert_eq!(browser.file("ts201.conf").as_deref(), Some(PEOPLE));
+}
+
+#[test]
+fn time_servers_and_clock() {
+    let mut browser = Browser::logged_in("time", PEOPLE);
+    assert!(browser.get("/system").body.contains("2026-01-02 03:04"));
+    browser.post("/system/time", &[("servers", "192.168.1.1  ch.pool.ntp.org")]);
+    assert_eq!(browser.config().ntp, ["192.168.1.1", "ch.pool.ntp.org"]);
+    let body = browser.post("/system/time", &[("servers", "a;b")]).body;
+    assert!(body.contains("role=\"alert\""), "{body}");
+    browser.post("/system/clock", &[("time", "2030-05-06 07:08")]);
+    assert!(browser.called("time 2030-05-06 07:08"));
+    for wrong in ["", "tomorrow", "2030-05-06 07:08; reboot", "-d"] {
+        let body = browser.post("/system/clock", &[("time", wrong)]).body;
+        assert!(body.contains("role=\"alert\""), "{wrong}: {body}");
+    }
+    assert_eq!(browser.calls.0.lock().unwrap().iter().filter(|c| c.starts_with("time ")).count(), 1);
+}
+
+#[test]
+fn restart_and_power_off_ask_first() {
+    let mut browser = Browser::logged_in("power", PEOPLE);
+    let body = browser.post("/system/power", &[("action", "reboot")]).body;
+    assert!(body.contains("name=\"sure\""), "{body}");
+    assert!(!browser.called("power reboot=true"));
+    browser.post("/system/power", &[("action", "reboot"), ("sure", "yes")]);
+    assert!(browser.called("power reboot=true"));
+    browser.post("/system/power", &[("action", "poweroff"), ("sure", "yes")]);
+    assert!(browser.called("power reboot=false"));
+}
+
+#[test]
+fn a_new_password_needs_the_old_one_and_ends_other_sessions() {
+    let mut browser = Browser::logged_in("newpassword", PEOPLE);
+    let first = browser.cookie.clone();
+    browser.cookie = None;
+    browser.get("/login");
+    browser.post("/login", &[("password", "geheim123")]);
+    let second = browser.cookie.clone();
+    browser.get("/system");
+
+    let fields = |old| [("old", old), ("password", "ganz-neu-1"), ("repeat", "ganz-neu-1")];
+    let body = browser.post("/system/password", &fields("falsch-123")).body;
+    assert!(body.contains("role=\"alert\""), "{body}");
+    browser.now += Duration::from_secs(3);
+    browser.post("/system/password", &fields("geheim123"));
+    assert!(fs::read_to_string(browser.root.join("config/web/password")).unwrap().contains("of:ganz-neu-1"));
+    assert_eq!(browser.get("/").status, 200, "the own session stays");
+    assert_ne!(first, second);
+    browser.cookie = first;
+    assert_eq!(location(&browser.get("/")), (303, "/login"));
 }

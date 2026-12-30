@@ -17,7 +17,8 @@ Verbindung zu QNAP.
 | Dateifreigaben über SMB (`ksmbd`) mit Benutzern | in QEMU geprüft |
 | SSH, nur mit Schlüssel | in QEMU geprüft |
 | Überwachung der Platten (`storage status`, Systemprotokoll) | in QEMU geprüft |
-| Weboberfläche | offen |
+| Weboberfläche (HTTPS): Netz, Benutzer, Freigaben, Platten, System | in QEMU geprüft |
+| DHCP mit Rückfalladresse, mDNS | in QEMU geprüft |
 | Kernel für das TS-201 (Device Tree, RAM-Boot) | gebaut, am Gerät ungeprüft |
 | Ins Flash schreiben | offen |
 
@@ -53,6 +54,10 @@ mit `qemu-ppc -cpu 603e` aus. Der Kernel auf dem 603e ist erst am Gerät prüfba
 QEMU bildet das TS-201 nicht nach.
 
 ## Bedienen
+
+Im Browser: `https://ts201.local`. Beim ersten Besuch wird das Passwort vergeben; das Zertifikat ist selbst ausgestellt. Ohne DHCP gilt die [Rückfalladresse](docs/handbuch/Bedienung.md#netzwerk-und-rückfalladresse).
+
+Oder per SSH.
 
 Platten (löscht Daten, darum nur mit `--erase`):
 

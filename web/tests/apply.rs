@@ -180,3 +180,10 @@ fn the_device_is_announced_with_its_services() {
     assert!(!root.join("run/ts201/avahi-services/ssh.service").exists());
     assert!(root.join("run/ts201/avahi-services/smb.service").exists());
 }
+
+#[test]
+fn the_time_servers_are_written() {
+    let (root, file) = root("ntp", "[time]\nserver = 192.168.1.1\nserver = ch.pool.ntp.org\n");
+    apply(&file, &root).unwrap();
+    assert_eq!(read(&root, "ntp.conf"), "server 192.168.1.1\nserver ch.pool.ntp.org\n");
+}

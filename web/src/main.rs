@@ -180,6 +180,30 @@ const SOCKET: &str = "/run/ts201/web.sock";
 /// The device the web interface runs on.
 struct Device;
 impl ui::System for Device {
+    fn now(&self) -> String {
+        let out = Command::new("date").args(["-u", "+%Y-%m-%d %H:%M"]).output();
+        out.map_or_else(|_| "unbekannt".into(), |o| String::from_utf8_lossy(&o.stdout).trim().into())
+    }
+
+    fn set_time(&self, time: &str) -> Result<(), String> {
+        let done = Command::new("date").args(["-u", "-s", time]).stdout(Stdio::null()).status();
+        if !done.is_ok_and(|s| s.success()) {
+            return Err("Diese Zeit gibt es nicht.".into());
+        }
+        // Into the battery backed clock, where the device has one.
+        let _ = Command::new("hwclock").args(["-w", "-u"]).stderr(Stdio::null()).status();
+        Ok(())
+    }
+
+    fn power(&self, reboot: bool) -> Result<(), String> {
+        let command = if reboot { "reboot" } else { "poweroff" };
+        let script = format!("{{ sleep 2; {command}; }} </dev/null >/dev/null 2>&1 &");
+        match Command::new("setsid").args(["sh", "-c", &script]).status() {
+            Ok(status) if status.success() => Ok(()),
+            _ => Err(format!("{command} liess sich nicht starten.")),
+        }
+    }
+
     fn inventory(&self) -> Result<storage::Inventory, String> {
         storage::list().map_err(|e| e.message)
     }

@@ -1,6 +1,6 @@
 # Bedienung
 
-Eine Weboberfläche gibt es noch nicht. Konfiguriert wird per SSH.
+Konfiguriert wird in der [Weboberfläche](#weboberfläche) oder per SSH. Die Oberfläche schreibt `/config/ts201.conf` neu; Kommentare, die von Hand darin stehen, gehen dabei verloren.
 
 ## Platten
 
@@ -32,7 +32,7 @@ Exit-Code: 0 erledigt, 1 fehlgeschlagen, 2 ungültiger Aufruf, 3 Platte in Benut
 
 ## Netzwerk und Rückfalladresse
 
-> In QEMU geprüft, noch nicht am Gerät. Die Weboberfläche ist geplant ([Plan](../superpowers/plans/2026-12-29-web-interface.md)).
+> In QEMU geprüft, noch nicht am Gerät.
 
 Vorgabe ist DHCP, der Hostname ist `ts201`. Bekommt das Gerät keine Adresse, fragt es weiter und gilt so lange:
 
@@ -79,6 +79,15 @@ Unter „Netzwerk“ lassen sich Name, DHCP oder feste Adresse, Gateway und DNS 
 ## Platten
 
 Unter „Platten“ stehen Platten mit SMART-Zustand und die Volumes mit Zustand und Belegung. Volumes lassen sich anlegen, löschen und, bei einem eingeschränkten RAID 1, mit einer neuen Platte ergänzen. Jede löschende Aktion zeigt zuerst die betroffenen Platten und verlangt das Wort `LÖSCHEN`. Während eines Vorgangs nimmt die Oberfläche keine weitere Änderung an Platten, Benutzern und Freigaben an.
+
+## System
+
+Unter „System“:
+
+- SSH ein- und ausschalten, öffentliche Schlüssel hinterlegen. Schlüssel in `/config/ssh/authorized_keys` gelten zusätzlich.
+- Zeitserver (Vorgabe `pool.ntp.org`), oder die Uhr von Hand stellen. Angezeigt und gestellt wird in UTC.
+- Passwort der Oberfläche ändern; andere Anmeldungen enden dabei.
+- Neu starten und herunterfahren, jeweils mit Rückfrage.
 
 ## Benutzer und Freigaben
 
