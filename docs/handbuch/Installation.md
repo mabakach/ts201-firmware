@@ -20,7 +20,7 @@ Alles liegt danach nur im Arbeitsspeicher. Aus- und Einschalten führt zurück z
 
        kermit + scripts/send-kernel.ksc /dev/cu.usbserial-XXXX local/cuImage.ts201
 
-   Die Übertragung schafft etwa 9 KB/s, bei 6 MB also rund 11 Minuten.
+   Die Übertragung schafft etwa 9 KB/s, bei 6 MB also rund 11 Minuten. Die Meldung `ttclos() timeout: hangup` am Ende ist harmlos.
 
    Während der Übertragung zeigt `kermit` den Fortschritt (hier bei 68 %; angezeigte Rate 9044 Zeichen/s):
 
@@ -30,6 +30,16 @@ Alles liegt danach nur im Arbeitsspeicher. Aus- und Einschalten führt zurück z
 8. `setenv bootargs console=ttyS0,115200` (ohne `saveenv`), dann `bootm 2000000`.
 
 Erwartet: `Linux version 6.18.71` und ein Login-Prompt. Anmeldung über die Konsole als `root`, über das Netz mit `ssh -i local/ssh/id_ed25519 root@<IP>`.
+
+Am 30.12.2026 so am Gerät gestartet: Netzwerk mit DHCP, SSH und alle sechs Flash-Partitionen.
+
+## Flash sichern
+
+Vor jedem Schreiben ins Flash, aus dem laufenden RAM-System heraus, nur lesend:
+
+    scripts/backup-flash.sh root@<IP> orig/flash-backup-JJJJ-MM-TT
+
+`ssh` muss dabei den Schlüssel `local/ssh/id_ed25519` verwenden (zum Beispiel über `~/.ssh/config`). Die Sicherung zusätzlich an einem zweiten Ort aufbewahren.
 
 ## Geplanter Weg ins Flash
 

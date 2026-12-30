@@ -47,3 +47,20 @@ Flash-Basis, Flash-Grösse, U-Boot-Adresse, RAM-Grösse und Aufteilung stimmen �
 ## Offen vor dem Schreiben ins Flash
 
 `bootcmd` lädt neben dem Kernel ein Ramdisk-Abbild ab `0xff200000`. Dort soll künftig das SquashFS liegen, das kein Ramdisk-uImage ist. `bootcmd` muss dafür auf `bootm ff000000` geändert werden (`saveenv`), oder es braucht eine andere Lösung. Das betrifft Aufgabe 6 des [Inbetriebnahme-Plans](../superpowers/plans/2026-12-29-hardware-bringup.md).
+
+## U-Boot darf das Abbild nicht entpacken
+
+Am 30.12.2026 scheiterten die ersten Starts: Der Startcode meldete beim Entpacken des Kernels `XZ-compressed data is corrupt`, mit gzip `uncompression error`. Eine Prüfsumme im Startcode zeigte, dass die Daten im RAM schon vorher nicht mehr dem Abbild entsprachen, obwohl U-Boot die Übertragung als richtig geprüft hatte. Ohne äussere Kompression (U-Boot kopiert nur) stimmt die Prüfsumme und Linux startet. Warum U-Boots Entpacken die Daten beschädigt, ist nicht geklärt.
+
+Das Abbild ist deshalb ein unkomprimiertes uImage mit XZ-komprimiertem Kernel darin. Das gilt auch für den Kernel, der später ins Flash kommt.
+
+## Sicherung des Flash
+
+Am 30.12.2026 gesichert und geprüft (16 MB). Die Prüfsummen von QNAP-Kernel und -Ramdisk in der Sicherung stimmen. Die Sicherung liegt nicht im Repository.
+
+## Am laufenden System beobachtet
+
+- RTL8169 mit 1 Gbit/s, Adresse per DHCP (erst nach dem ersten Versuch).
+- MAC-Adresse beginnt mit `00:e0:4c` und ist nicht die vom Aufkleber. Offen.
+- Uhr-Chip erkannt, Zeit beim Start nicht lesbar. Offen.
+- SATA-Chip erkannt, ohne Platten geprüft.

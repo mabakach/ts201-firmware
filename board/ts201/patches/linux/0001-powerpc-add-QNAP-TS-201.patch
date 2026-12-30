@@ -199,8 +199,8 @@ diff -urN a/arch/powerpc/boot/dts/ts201.dts b/arch/powerpc/boot/dts/ts201.dts
 +	};
 +};
 diff -urN a/arch/powerpc/boot/wrapper b/arch/powerpc/boot/wrapper
---- a/arch/powerpc/boot/wrapper	2026-12-23 09:42:46.000000000 +0000
-+++ b/arch/powerpc/boot/wrapper	2026-12-29 11:32:35.112651818 +0000
+--- a/arch/powerpc/boot/wrapper
++++ b/arch/powerpc/boot/wrapper
 @@ -297,6 +297,10 @@
      *-pq2fads|*-ep8248e|*-mpc8272*|*-storcenter)
          platformo=$object/cuboot-pq2.o
@@ -212,6 +212,20 @@ diff -urN a/arch/powerpc/boot/wrapper b/arch/powerpc/boot/wrapper
      *-mpc824*)
          platformo=$object/cuboot-824x.o
          ;;
+@@ -513,6 +517,13 @@
+     ${CROSS}objcopy -O aixcoff-rs6000 --set-start "$entry" "$ofile"
+     $objbin/hack-coff "$ofile"
+     ;;
++cuboot-ts201)
++    # QNAP's U-Boot 1.1.2 damages an image that it has to unpack.
++    mv "$ofile" "$ofile".raw
++    ${MKIMAGE} -A ppc -O linux -T kernel -C none -a "$base" -e "$entry" \
++            $uboot_version -d "$ofile".raw "$ofile"
++    rm -f "$ofile".raw
++    ;;
+ cuboot*)
+     gzip -n -f -9 "$ofile"
+     ${MKIMAGE} -A ppc -O linux -T kernel -C gzip -a "$base" -e "$entry" \
 diff -urN a/arch/powerpc/platforms/embedded6xx/Kconfig b/arch/powerpc/platforms/embedded6xx/Kconfig
 --- a/arch/powerpc/platforms/embedded6xx/Kconfig	2026-12-23 09:42:46.000000000 +0000
 +++ b/arch/powerpc/platforms/embedded6xx/Kconfig	2026-12-29 11:32:35.112495068 +0000
@@ -242,7 +256,7 @@ diff -urN a/arch/powerpc/platforms/embedded6xx/Makefile b/arch/powerpc/platforms
 diff -urN a/arch/powerpc/platforms/embedded6xx/ts201.c b/arch/powerpc/platforms/embedded6xx/ts201.c
 --- a/arch/powerpc/platforms/embedded6xx/ts201.c	1970-01-01 00:00:00.000000000 +0000
 +++ b/arch/powerpc/platforms/embedded6xx/ts201.c	2026-12-29 11:32:35.106186739 +0000
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,146 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * QNAP TS-201 (MPC8241)
@@ -279,6 +293,7 @@ diff -urN a/arch/powerpc/platforms/embedded6xx/ts201.c b/arch/powerpc/platforms/
 +static const struct of_device_id ts201_of_bus[] __initconst = {
 +	{ .type = "soc", },
 +	{ .compatible = "simple-bus", },
++	{ .compatible = "cfi-flash", },
 +	{},
 +};
 +

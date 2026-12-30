@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Check the image that is loaded into the RAM of the TS-201."""
-import gzip
+import lzma
 import re
 import struct
 import subprocess
@@ -18,9 +18,19 @@ PARTITIONS = [
     ("Config", 0xf60000, 0x0a0000),
 ]
 LOAD_ADDRESS = 0x02000000  # where "loadb" puts the file
-BOOTM_LIMIT = 0x800000     # U-Boot's default for the unpacked size
 
 failed = 0
+
+
+def holds_xz_elf(data):
+    for match in re.finditer(rb"\xfd7zXZ\x00", data):
+        try:
+            unpacker = lzma.LZMADecompressor()
+            if unpacker.decompress(data[match.start():], 4) == b"\x7fELF":
+                return True
+        except lzma.LZMAError:
+            pass
+    return False
 
 
 def check(name: str, ok: bool, detail: object = "") -> None:
@@ -47,14 +57,17 @@ def main() -> int:
     magic, = struct.unpack_from(">I", image, 0)
     size, load = struct.unpack_from(">II", image, 12)
     check("uImage magic", magic == 0x27051956, hex(magic))
-    unpacked = len(gzip.decompress(image[64:64 + size]))
-    check("image unpacks below the download address",
-          load + unpacked <= LOAD_ADDRESS, f"load {load:#x} + {unpacked:#x}")
-    check("U-Boot can unpack it", unpacked <= BOOTM_LIMIT, f"{unpacked:#x}")
-    check("kernel inside is xz compressed", b"\xfd7zXZ\x00" in
-          gzip.decompress(image[64:64 + size]))
+    # QNAP's U-Boot 1.1.2 damaged the image while unpacking it on the device,
+    # so it must only have to copy it.
+    check("U-Boot only has to copy the image", image[31] == 0, image[31])
+    data = image[64:64 + size]
+    check("image ends below the download address",
+          load + len(data) <= LOAD_ADDRESS, f"load {load:#x} + {len(data):#x}")
+    check("kernel inside is xz compressed", holds_xz_elf(data))
 
     linux = next(Path("/output/build").glob("linux-[0-9]*"))
+    board = (linux / "arch/powerpc/platforms/embedded6xx/ts201.c").read_text()
+    check("board code creates a device for the flash", '"cfi-flash"' in board)
     tree = subprocess.run(
         [linux / "scripts/dtc/dtc", "-q", "-I", "dtb", "-O", "dts",
          linux / "arch/powerpc/boot/dts/ts201.dtb"],
