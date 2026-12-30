@@ -110,6 +110,7 @@ fn changed(old: &Config, request: &Request) -> Result<Config, String> {
 }
 
 fn save(state: &mut State, request: &Request, now: Instant) -> Result<bool, String> {
+    state.idle()?;
     let old = apply::load(&state.config).map_err(|errors| errors.join("; "))?;
     let new = changed(&old, request)?;
     if new == old {

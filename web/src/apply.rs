@@ -6,6 +6,8 @@ use std::net::Ipv4Addr;
 use std::os::unix::fs::{chown, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use crate::config::{self, Address, Config, Network};
 
@@ -23,7 +25,9 @@ struct Output {
 pub fn replace_file(path: &Path, mode: u32, content: &str) -> Result<(), String> {
     let text = |e: std::io::Error| format!("{}: {e}", path.display());
     let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".tmp");
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    name.push(format!(".tmp-{}-{number}", std::process::id()));
     let temporary = path.with_file_name(name);
     let _ = fs::remove_file(&temporary);
     let mut file = fs::OpenOptions::new()
@@ -32,10 +36,15 @@ pub fn replace_file(path: &Path, mode: u32, content: &str) -> Result<(), String>
         .mode(mode)
         .open(&temporary)
         .map_err(text)?;
-    file.write_all(content.as_bytes()).map_err(text)?;
-    file.set_permissions(fs::Permissions::from_mode(mode)).map_err(text)?;
-    file.sync_all().map_err(text)?;
-    fs::rename(&temporary, path).map_err(text)
+    let written = file
+        .write_all(content.as_bytes())
+        .and_then(|()| file.set_permissions(fs::Permissions::from_mode(mode)))
+        .and_then(|()| file.sync_all())
+        .and_then(|()| fs::rename(&temporary, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written.map_err(text)
 }
 
 /// The configuration in the file; a missing file is an empty one.
@@ -92,7 +101,11 @@ fn smb_conf(config: &Config, root: &Path, warnings: &mut Vec<String>) -> Result<
         }
         let path = format!("data/vol{}/{name}", share.volume);
         let directory = root.join(&path);
-        fs::create_dir_all(&directory).map_err(|e| format!("{path}: {e}"))?;
+        // A volume that turned read-only must not stop the network settings.
+        if let Err(error) = fs::create_dir_all(&directory) {
+            warnings.push(format!("share {name}: {path}: {error}, not offered"));
+            continue;
+        }
         // Only root may give the directory away; the system test checks it.
         let _ = chown(&directory, Some(NAS_UID), Some(NAS_UID));
         text.push_str(&format!(
@@ -270,6 +283,9 @@ fn run(program: &str, args: &[&str], failures: &mut Vec<String>) {
 
 /// Apply to the running system and restart what reads the files.
 pub fn apply_live(config_path: &Path) -> Result<Vec<String>, Vec<String>> {
+    // The job on the disks ends in another thread than the pages run in.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let root = Path::new("/");
     let config = load(config_path)?;
     let (mut outputs, mut warnings) = outputs(&config, root).map_err(|e| vec![e])?;

@@ -1,6 +1,7 @@
 //! Disks and volumes. Whatever erases is shown once more, has to be confirmed
 //! with a word and runs in the background.
 
+use std::sync::mpsc::{channel, Receiver};
 use std::thread::JoinHandle;
 
 use crate::http::{Request, Response};
@@ -22,8 +23,10 @@ pub enum Action {
 
 #[derive(Default)]
 pub struct Jobs {
-    /// Actions shown for confirmation, each under its token.
-    offered: Vec<(String, Action)>,
+    /// Actions shown for confirmation: token, action, the disks as listed.
+    offered: Vec<(String, Action, String)>,
+    /// A question to the disks that is still unanswered.
+    probe: Option<Receiver<Result<Snapshot, String>>>,
     running: Option<JoinHandle<Result<(), String>>>,
     /// What went wrong the last time.
     failure: Option<String>,
@@ -76,11 +79,55 @@ fn health_text(health: Health) -> String {
     }
 }
 
+/// What the disks said.
+struct Snapshot {
+    found: Inventory,
+    /// Per disk, in the order of found.disks.
+    health: Vec<Smart>,
+    /// Per volume, in the order of found.volumes.
+    usage: Vec<Option<String>>,
+}
+
+const SILENT: &str = "Die Platten antworten nicht. Später neu laden.";
+
+/// Ask the disks, but not for ever: a dying one blocks its commands for
+/// minutes, and every page waits for this one. The question goes on in its own
+/// thread; no second one starts while it is unanswered.
+fn probe(state: &mut State, details: bool) -> Result<Snapshot, String> {
+    if state.jobs.probe.as_ref().is_some_and(|answer| answer.try_recv().is_err()) {
+        return Err(SILENT.into());
+    }
+    let system = state.system.clone();
+    let (send, answer) = channel();
+    std::thread::spawn(move || {
+        let snapshot = system.inventory().map(|found| {
+            let mut health = Vec::new();
+            let mut usage = Vec::new();
+            if details {
+                health = found.disks.iter().map(|d| system.health(&d.name)).collect();
+                usage = found.volumes.iter().map(|v| system.usage(v.index)).collect();
+            }
+            Snapshot { found, health, usage }
+        });
+        let _ = send.send(snapshot);
+    });
+    match answer.recv_timeout(state.probe_limit) {
+        Ok(snapshot) => {
+            state.jobs.probe = None;
+            snapshot
+        }
+        Err(_) => {
+            state.jobs.probe = Some(answer);
+            Err(SILENT.into())
+        }
+    }
+}
+
 fn free(found: &Inventory) -> impl Iterator<Item = &Disk> {
     found.disks.iter().filter(|d| d.volume.is_none())
 }
 
-fn volume_part(state: &State, found: &Inventory, volume: &Volume, csrf: &str) -> String {
+fn volume_part(found: &Inventory, volume: &Volume, usage: Option<&str>, csrf: &str) -> String {
     let index = volume.index;
     let hidden = format!("<input type=\"hidden\" name=\"volume\" value=\"{index}\">");
     let level = match volume.health {
@@ -88,7 +135,7 @@ fn volume_part(state: &State, found: &Inventory, volume: &Volume, csrf: &str) ->
         Health::Incomplete => String::new(),
         _ => format!("{}, ", mode_text(volume.mode)),
     };
-    let used = state.system.usage(index).map_or(String::new(), |u| format!(", belegt {}", html::escape(&u)));
+    let used = usage.map_or(String::new(), |u| format!(", belegt {}", html::escape(u)));
     let mut text = format!(
         "<h3>vol{index}</h3>\n<p>{level}{}{used}. Platten: {}</p>\n",
         health_text(volume.health),
@@ -117,18 +164,18 @@ fn overview(state: &mut State, csrf: &str, message: &str) -> Response {
     if let Some(failure) = &state.jobs.failure {
         body.push_str(&html::message(&format!("Der letzte Vorgang schlug fehl: {failure}")));
     }
-    let found = match state.system.inventory() {
-        Ok(found) => found,
+    let Snapshot { found, health, usage } = match probe(state, true) {
+        Ok(snapshot) => snapshot,
         Err(error) => return page(200, "Platten", &(body + &html::message(&error))),
     };
     body.push_str("<h2>Platten</h2>\n<ul>\n");
-    for disk in &found.disks {
+    for (disk, health) in found.disks.iter().zip(health) {
         let used = match disk.volume {
             Some(index) => format!("vol{index}"),
             None if disk.foreign => "fremde Daten".into(),
             None => "leer".into(),
         };
-        let health = match state.system.health(&disk.name) {
+        let health = match health {
             Smart::Passed => "SMART in Ordnung",
             Smart::Failed => "SMART: Fehler gemeldet",
             Smart::Unknown => "SMART unbekannt",
@@ -139,8 +186,8 @@ fn overview(state: &mut State, csrf: &str, message: &str) -> Response {
     if found.volumes.is_empty() {
         body.push_str("<p>Keine Volumes.</p>\n");
     }
-    for volume in &found.volumes {
-        body.push_str(&volume_part(state, &found, volume, csrf));
+    for (volume, used) in found.volumes.iter().zip(&usage) {
+        body.push_str(&volume_part(&found, volume, used.as_deref(), csrf));
     }
     let boxes: String = free(&found)
         .map(|d| format!("<p><label><input type=\"checkbox\" name=\"disk_{}\"> {}</label></p>\n", d.name, disk_text(d)))
@@ -162,12 +209,37 @@ pub fn show(state: &mut State, csrf: &str) -> Response {
     overview(state, csrf, "")
 }
 
-/// The action of the form and the disks it erases.
-fn requested(request: &Request, found: &Inventory) -> Result<(Action, Vec<String>), String> {
+/// The disks an action erases.
+fn erased(action: &Action, found: &Inventory) -> Vec<String> {
+    match action {
+        Action::Create { disks, .. } => disks.clone(),
+        Action::Replace { disk, .. } => vec![disk.clone()],
+        Action::Destroy { volume } => found
+            .volumes
+            .iter()
+            .filter(|v| v.index == *volume)
+            .flat_map(|v| [&v.disks, &v.failed, &v.stale])
+            .flatten()
+            .cloned()
+            .collect(),
+    }
+}
+
+fn listing(found: &Inventory, disks: &[String]) -> String {
+    found
+        .disks
+        .iter()
+        .filter(|d| disks.contains(&d.name))
+        .map(|d| format!("<li>{}</li>\n", disk_text(d)))
+        .collect()
+}
+
+/// The action of the form.
+fn requested(request: &Request, found: &Inventory) -> Result<Action, String> {
     let volume = || {
         let text = request.field("volume");
         let volume = found.volumes.iter().find(|v| v.index.to_string() == text);
-        volume.ok_or_else(|| "Dieses Volume gibt es nicht.".to_string())
+        volume.map(|v| v.index).ok_or_else(|| "Dieses Volume gibt es nicht.".to_string())
     };
     match request.path.as_str() {
         "/storage/create" => {
@@ -182,29 +254,19 @@ fn requested(request: &Request, found: &Inventory) -> Result<(Action, Vec<String
                 .map(|d| d.name.clone())
                 .collect();
             check_count(mode, disks.len()).map_err(|error| error.message)?;
-            Ok((Action::Create { mode, disks: disks.clone() }, disks))
+            Ok(Action::Create { mode, disks })
         }
         "/storage/replace" => {
-            let volume = volume()?.index;
+            let volume = volume()?;
             let disk = free(found).find(|d| d.name == request.field("disk"));
             let disk = disk.ok_or("Diese Platte ist nicht frei.")?.name.clone();
-            Ok((Action::Replace { volume, disk: disk.clone() }, vec![disk]))
+            Ok(Action::Replace { volume, disk })
         }
-        _ => {
-            let volume = volume()?;
-            let disks = [volume.disks.clone(), volume.failed.clone()].concat();
-            Ok((Action::Destroy { volume: volume.index }, disks))
-        }
+        _ => Ok(Action::Destroy { volume: volume()? }),
     }
 }
 
-fn confirmation(action: &str, found: &Inventory, disks: &[String], token: &str, csrf: &str) -> Response {
-    let list: String = found
-        .disks
-        .iter()
-        .filter(|d| disks.contains(&d.name))
-        .map(|d| format!("<li>{}</li>\n", disk_text(d)))
-        .collect();
+fn confirmation(action: &str, list: &str, token: &str, csrf: &str) -> Response {
     let fields = format!(
         "<input type=\"hidden\" name=\"once\" value=\"{token}\">\n\
          <p><label>Zum Bestätigen {WORD} schreiben <input name=\"confirm\" autocomplete=\"off\"></label></p>\n\
@@ -226,6 +288,8 @@ fn conflict(message: &str) -> Response {
 fn start(state: &mut State, action: Action) -> Response {
     let system = state.system.clone();
     state.jobs.failure = None;
+    // Every page shown before this speaks of the disks as they were.
+    state.jobs.offered.clear();
     state.jobs.running = Some(std::thread::spawn(move || {
         let result = system.storage(&action);
         // Also after a failure: a volume may be gone or new, and the shares follow.
@@ -237,33 +301,38 @@ fn start(state: &mut State, action: Action) -> Response {
 
 /// POST /storage/create, /storage/replace, /storage/destroy.
 pub fn submit(state: &mut State, request: &Request, csrf: &str) -> Response {
+    if state.jobs.busy() {
+        return conflict("Es läuft schon ein Vorgang.");
+    }
     let token = request.field("once");
-    let found = match state.system.inventory() {
-        Ok(found) => found,
+    let found = match probe(state, false) {
+        Ok(snapshot) => snapshot.found,
         Err(error) => return overview(state, csrf, &error),
     };
     if token.is_empty() {
         return match requested(request, &found) {
-            Ok((action, disks)) => {
+            Ok(action) => {
                 let token = auth::random();
                 if state.jobs.offered.len() >= OFFERS {
                     state.jobs.offered.remove(0);
                 }
-                state.jobs.offered.push((token.clone(), action));
-                confirmation(&request.path, &found, &disks, &token, csrf)
+                let list = listing(&found, &erased(&action, &found));
+                let response = confirmation(&request.path, &list, &token, csrf);
+                state.jobs.offered.push((token, action, list));
+                response
             }
             Err(message) => overview(state, csrf, &message),
         };
     }
-    if state.jobs.busy() {
-        return conflict("Es läuft schon ein Vorgang.");
-    }
-    let Some(position) = state.jobs.offered.iter().position(|(offered, _)| offered == token) else {
+    let Some(position) = state.jobs.offered.iter().position(|offer| offer.0 == token) else {
         return conflict("Diese Bestätigung gilt nicht mehr.");
     };
     if request.field("confirm") != WORD {
         return overview(state, csrf, "Nicht bestätigt, nichts wurde gelöscht.");
     }
-    let (_, action) = state.jobs.offered.remove(position);
+    let (_, action, shown) = state.jobs.offered.remove(position);
+    if listing(&found, &erased(&action, &found)) != shown {
+        return conflict("Die Platten haben sich geändert. Bitte nochmals prüfen.");
+    }
     start(state, action)
 }

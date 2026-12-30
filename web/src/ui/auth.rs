@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::io::ErrorKind;
 use std::io::Read;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -84,6 +85,15 @@ pub fn stored(state: &State) -> Option<String> {
     Some(text.trim_end().to_string()).filter(|hash| !hash.is_empty())
 }
 
+/// Whether no password was ever set. A file that cannot be read is not that:
+/// whoever comes next would otherwise choose a new one.
+pub fn unset(state: &State) -> bool {
+    match fs::read_to_string(password_file(state)) {
+        Ok(text) => text.trim_end().is_empty(),
+        Err(error) => error.kind() == ErrorKind::NotFound,
+    }
+}
+
 /// Compare without telling by the time how much was right.
 fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
@@ -145,7 +155,7 @@ fn login_form(state: &State, status: u16, message: &str) -> Response {
 
 /// GET and POST /setup, only while there is no password.
 pub fn setup(state: &mut State, request: &Request, now: Instant) -> Response {
-    if stored(state).is_some() {
+    if !unset(state) {
         return page(403, "Verboten", "<p><a href=\"/\">Zur Startseite</a></p>");
     }
     if request.method != "POST" {

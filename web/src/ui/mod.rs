@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::apply;
 use crate::config;
@@ -17,6 +17,8 @@ mod storage;
 mod system;
 
 pub use storage::Action;
+
+const PROBE_LIMIT: Duration = Duration::from_secs(20);
 
 /// Everything the pages do to the device; tests use a fake.
 pub trait System: Send + Sync {
@@ -46,6 +48,7 @@ pub struct State {
     system: Arc<dyn System>,
     jobs: storage::Jobs,
     sessions: auth::Sessions,
+    probe_limit: Duration,
     /// When an unconfirmed network change is taken back.
     revert_at: Option<Instant>,
 }
@@ -54,11 +57,17 @@ impl State {
     pub fn new(config: PathBuf, root: PathBuf, system: Box<dyn System>) -> State {
         let mut state =
             State { config, root, system: system.into(), jobs: Default::default(),
-                    sessions: auth::Sessions::new(), revert_at: None };
+                    sessions: auth::Sessions::new(), probe_limit: PROBE_LIMIT,
+                    revert_at: None };
         if network::pending(&state) {
             state.revert_at = Some(Instant::now() + network::CONFIRM);
         }
         state
+    }
+
+    /// How long a page waits for the disks to answer.
+    pub fn set_probe_limit(&mut self, limit: Duration) {
+        self.probe_limit = limit;
     }
 
     /// Wait for the running action on the disks, if any.
@@ -69,6 +78,14 @@ impl State {
     /// What has to happen when its time comes; called every second.
     pub fn tick(&mut self, now: Instant) {
         network::tick(self, now);
+    }
+
+    /// A volume may be coming or going; its end applies the configuration.
+    fn idle(&mut self) -> Result<(), String> {
+        if self.jobs.busy() {
+            return Err("Zuerst den laufenden Vorgang auf den Platten abwarten.".into());
+        }
+        Ok(())
     }
 
     /// Write a configuration that passes the checks of the file.
@@ -137,7 +154,7 @@ pub fn handle_at(state: &mut State, request: &Request, now: Instant) -> Response
     if request.path == "/setup" && get_or_post {
         return auth::setup(state, request, now);
     }
-    if auth::stored(state).is_none() {
+    if auth::unset(state) {
         return redirect("/setup");
     }
     if request.path == "/login" && get_or_post {

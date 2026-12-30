@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,10 @@ struct Fake(
     Arc<Mutex<Vec<String>>>,
     /// Held by a test to keep a storage action running.
     Arc<Mutex<()>>,
+    /// Held by a test to let the disks fall silent.
+    Arc<Mutex<()>>,
+    /// Set by a test: vol1 now lives on other disks.
+    Arc<AtomicBool>,
 );
 
 impl System for Fake {
@@ -28,16 +33,20 @@ impl System for Fake {
     }
 
     fn inventory(&self) -> Result<Inventory, String> {
+        let _answering = self.2.lock().unwrap();
+        let first = if self.3.load(Ordering::Relaxed) { "sdd" } else { "sda" };
         let disk = |name: &str, model: &str, volume| Disk {
             name: name.into(), bytes: 2_000_398_934_016, model: model.into(), volume, foreign: false,
         };
         let volume = |index, mode, health, disks: &[&str]| Volume {
-            index, mode, health, disks: disks.iter().map(|d| d.to_string()).collect(), failed: vec![],
+            index, mode, health, disks: disks.iter().map(|d| d.to_string()).collect(), failed: vec![], stale: vec![],
         };
         Ok(Inventory {
             disks: vec![disk("sda", "WD <Red>", Some(1)), disk("sdb", "Seagate", Some(2)),
-                        disk("sdc", "Empty One", None), disk("sdd", "Empty Two", None)],
-            volumes: vec![volume(1, Mode::Raid1, Health::Degraded, &["sda"]),
+                        disk("sdc", "Empty One", None), disk("sdd", "Empty Two", None),
+                        disk("sde", "Dropped Out", None)],
+            volumes: vec![Volume { stale: vec!["sde".into()],
+                                   ..volume(1, Mode::Raid1, Health::Degraded, &[first]) },
                           volume(2, Mode::Raid0, Health::Incomplete, &["sdb"])],
         })
     }
@@ -650,4 +659,78 @@ fn a_new_password_needs_the_old_one_and_ends_other_sessions() {
     assert_ne!(first, second);
     browser.cookie = first;
     assert_eq!(location(&browser.get("/")), (303, "/login"));
+}
+
+#[test]
+fn a_silent_disk_does_not_stop_the_interface() {
+    let mut browser = Browser::logged_in("silent", "");
+    browser.state.set_probe_limit(Duration::from_millis(50));
+    let gate = browser.calls.2.clone();
+    let silent = gate.lock().unwrap();
+    for _ in 0..2 {
+        let body = browser.get("/storage").body;
+        assert!(body.contains("antworten nicht"), "{body}");
+    }
+    assert_eq!(browser.get("/").status, 200);
+    let body = browser.post("/storage/destroy", &[("volume", "1")]).body;
+    assert!(body.contains("antworten nicht") && !body.contains("name=\"once\""), "{body}");
+    drop(silent);
+    std::thread::sleep(Duration::from_millis(100));
+    browser.state.set_probe_limit(Duration::from_secs(5));
+    assert!(browser.get("/storage").body.contains("Seagate"));
+}
+
+#[test]
+fn network_and_passwords_wait_for_the_disks() {
+    let mut browser = Browser::logged_in("waiting", PEOPLE);
+    let token = once(&browser.post("/storage/destroy", &[("volume", "1")]));
+    let gate = browser.calls.1.clone();
+    let running = gate.lock().unwrap();
+    browser.confirm("/storage/destroy", &token, "LÖSCHEN");
+    let network = browser.post("/network", &[("hostname", "other"), ("mode", "dhcp")]).body;
+    assert!(network.contains("laufenden Vorgang"), "{network}");
+    let password = browser.post("/users/password",
+        &[("name", "anna"), ("password", "geheim-neu"), ("repeat", "geheim-neu")]).body;
+    assert!(password.contains("laufenden Vorgang"), "{password}");
+    assert_eq!(browser.file("ts201.conf").as_deref(), Some(PEOPLE));
+    assert!(!browser.called("password anna geheim-neu"));
+    drop(running);
+    browser.state.wait();
+}
+
+#[test]
+fn a_confirmation_ends_with_the_next_action() {
+    let mut browser = Browser::logged_in("oldpage", "");
+    let old = once(&browser.post("/storage/destroy", &[("volume", "2")]));
+    let token = once(&browser.post("/storage/destroy", &[("volume", "1")]));
+    browser.confirm("/storage/destroy", &token, "LÖSCHEN");
+    browser.state.wait();
+    assert_eq!(browser.confirm("/storage/destroy", &old, "LÖSCHEN").status, 409);
+    browser.state.wait();
+    assert_eq!(browser.actions(), ["Destroy { volume: 1 }"]);
+}
+
+#[test]
+fn a_confirmation_ends_when_the_disks_changed() {
+    let mut browser = Browser::logged_in("moved", "");
+    let token = once(&browser.post("/storage/destroy", &[("volume", "1")]));
+    browser.calls.3.store(true, Ordering::Relaxed);
+    assert_eq!(browser.confirm("/storage/destroy", &token, "LÖSCHEN").status, 409);
+    browser.state.wait();
+    assert!(browser.actions().is_empty());
+}
+
+#[test]
+fn every_disk_that_will_be_erased_is_named() {
+    let mut browser = Browser::logged_in("stale", "");
+    let body = browser.post("/storage/destroy", &[("volume", "1")]).body;
+    assert!(body.contains("Dropped Out"), "{body}");
+}
+
+#[test]
+fn a_password_file_that_cannot_be_read_opens_nothing() {
+    let mut browser = Browser::new("unreadable", "");
+    fs::create_dir_all(browser.root.join("config/web/password")).unwrap();
+    assert_eq!(location(&browser.get("/")), (303, "/login"));
+    assert_eq!(browser.get("/setup").status, 403);
 }

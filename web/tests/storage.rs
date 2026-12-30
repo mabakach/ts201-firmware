@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use ts201_web::storage::{add_unassembled, check_count, inventory, our_array, smart_state, Health, Mode, Smart};
+use ts201_web::storage::{add_stale, add_unassembled, check_count, inventory, our_array, smart_state, Health, Mode, Smart};
 
 const GIB: u64 = 1 << 30;
 
@@ -177,4 +177,22 @@ fn members_of_an_array_that_cannot_start_are_an_incomplete_volume() {
     let mut found = inventory(&sys, "", "");
     add_unassembled(&mut found, &[("sda".to_string(), export("qnap:0"))]);
     assert!(found.volumes.is_empty());
+}
+
+#[test]
+fn a_member_that_dropped_out_is_listed_with_its_volume() {
+    let sys = sys_block("stale", &[("sda", 2 * GIB, &["sda1"]), ("sdb", 2 * GIB, &["sdb1"]),
+                                   ("sdc", 2 * GIB, &["sdc1"])]);
+    let mdstat = "md1 : active raid1 sda1[0]\n      1000 blocks [2/1] [U_]\n";
+    let blkid = "/dev/md1: LABEL=\"ts201-vol1\" TYPE=\"ext4\"\n\
+                 /dev/sdb1: TYPE=\"linux_raid_member\"\n/dev/sdc1: TYPE=\"linux_raid_member\"\n";
+    let mut found = inventory(&sys, mdstat, blkid);
+    let export = |uuid: &str| format!("MD_UUID={uuid}\n");
+    add_stale(&mut found, |disk| match disk {
+        "sda" | "sdb" => Some(export("one")),
+        _ => Some(export("two")),
+    });
+    let volume = found.volume(1).unwrap();
+    assert_eq!(volume.disks, ["sda"]);
+    assert_eq!(volume.stale, ["sdb"]);
 }

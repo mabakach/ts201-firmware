@@ -2,7 +2,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use ts201_web::apply::{apply, prune_passwords};
+use ts201_web::apply::{apply, prune_passwords, replace_file};
 
 /// What the build was given, or the default (local/network.conf).
 fn built(value: Option<&'static str>, default: &'static str) -> &'static str {
@@ -186,4 +186,38 @@ fn the_time_servers_are_written() {
     let (root, file) = root("ntp", "[time]\nserver = 192.168.1.1\nserver = ch.pool.ntp.org\n");
     apply(&file, &root).unwrap();
     assert_eq!(read(&root, "ntp.conf"), "server 192.168.1.1\nserver ch.pool.ntp.org\n");
+}
+
+#[test]
+fn a_share_that_cannot_be_made_is_skipped() {
+    let (root, file) = root("blocked", "[user anna]\nuid = 1000\n[share photos]\nrw = anna\n\
+                                        [share music]\nrw = anna\n");
+    fs::write(root.join("data/vol1/photos"), "a file").unwrap();
+    let warnings = apply(&file, &root).unwrap();
+    assert!(warnings.iter().any(|w| w.contains("photos")), "{warnings:?}");
+    let conf = read(&root, "ksmbd.conf");
+    assert!(conf.contains("[music]") && !conf.contains("[photos]"), "{conf}");
+}
+
+#[test]
+fn two_writers_of_one_file_do_not_disturb_each_other() {
+    let (root, _) = root("writers", "");
+    let file = root.join("config/shared");
+    let whole = |c: char| c.to_string().repeat(64 * 1024);
+    let threads: Vec<_> = ['a', 'b', 'c', 'd']
+        .into_iter()
+        .map(|c| {
+            let (file, content) = (file.clone(), whole(c));
+            std::thread::spawn(move || {
+                for _ in 0..200 {
+                    replace_file(&file, 0o600, &content).unwrap();
+                    let seen = fs::read_to_string(&file).unwrap();
+                    assert_eq!(seen.len(), content.len());
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
 }

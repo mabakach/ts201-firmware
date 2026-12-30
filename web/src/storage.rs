@@ -53,6 +53,8 @@ pub struct Volume {
     pub disks: Vec<String>,
     /// Members that md has marked as failed; destroy erases them too.
     pub failed: Vec<String>,
+    /// Disks that dropped out earlier; destroy erases them too.
+    pub stale: Vec<String>,
     pub health: Health,
 }
 
@@ -217,6 +219,7 @@ pub fn inventory(sys_block: &Path, mdstat: &str, blkid: &str) -> Inventory {
                 mode: array.mode,
                 disks: array.disks.clone(),
                 failed: array.failed.clone(),
+                stale: Vec::new(),
                 health: array.health,
             });
         } else if is_disk(&disk_of(device)) && disk_of(device) != *device {
@@ -225,6 +228,7 @@ pub fn inventory(sys_block: &Path, mdstat: &str, blkid: &str) -> Inventory {
                 mode: Mode::Single,
                 disks: vec![disk_of(device)],
                 failed: Vec::new(),
+                stale: Vec::new(),
                 health: Health::Clean,
             });
         }
@@ -241,6 +245,7 @@ pub fn inventory(sys_block: &Path, mdstat: &str, blkid: &str) -> Inventory {
                 mode: array.mode,
                 disks: array.disks.clone(),
                 failed: array.failed.clone(),
+                stale: Vec::new(),
                 health: Health::Incomplete,
             });
         }
@@ -305,11 +310,35 @@ pub fn add_unassembled(found: &mut Inventory, examined: &[(String, String)]) {
                 mode: if tag("MD_LEVEL=") == Some("raid1") { Mode::Raid1 } else { Mode::Raid0 },
                 disks: vec![name.clone()],
                 failed: Vec::new(),
+                stale: Vec::new(),
                 health: Health::Incomplete,
             }),
         }
     }
     found.volumes.sort_by_key(|v| v.index);
+}
+
+/// Disks that carry the UUID of a mirror or stripe without being a member of
+/// it now: a disk that dropped out earlier. `export` is examine().
+pub fn add_stale(found: &mut Inventory, export: impl Fn(&str) -> Option<String>) {
+    let uuid = |disk: &str| {
+        let text = export(disk)?;
+        text.lines().find_map(|line| line.strip_prefix("MD_UUID=")).map(String::from)
+    };
+    for volume in &mut found.volumes {
+        if volume.mode == Mode::Single && volume.health != Health::Incomplete {
+            continue;
+        }
+        let members = [volume.disks.as_slice(), volume.failed.as_slice()].concat();
+        let Some(array) = members.iter().find_map(|disk| uuid(disk)) else { continue };
+        volume.stale = found
+            .disks
+            .iter()
+            .filter(|d| d.volume.is_none() && !members.contains(&d.name))
+            .filter(|d| uuid(&d.name).as_ref() == Some(&array))
+            .map(|d| d.name.clone())
+            .collect();
+    }
 }
 
 pub fn check_count(mode: Mode, count: usize) -> Result<(), Error> {
@@ -348,6 +377,7 @@ pub fn list() -> Result<Inventory, Error> {
         .filter_map(|d| Some((d.name.clone(), examine(&d.name)?)))
         .collect();
     add_unassembled(&mut found, &examined);
+    add_stale(&mut found, examine);
     Ok(found)
 }
 
@@ -526,17 +556,9 @@ pub fn destroy(index: u8) -> Result<(), Error> {
     if is_mounted(&point)? {
         run("umount", &[&point]).map_err(|e| unsuitable(e.message))?;
     }
-    let mut members = [target.disks.clone(), target.failed.clone()].concat();
+    // A disk that dropped out earlier would bring the old volume back.
+    let members = [target.disks.clone(), target.failed.clone(), target.stale.clone()].concat();
     if target.mode != Mode::Single || target.health == Health::Incomplete {
-        // A disk that dropped out earlier would bring the old volume back.
-        if let Some(uuid) = members.iter().find_map(|disk| array_of(disk)) {
-            let stale = found.disks.iter().filter(|d| !members.contains(&d.name));
-            let stale: Vec<String> = stale
-                .filter(|d| array_of(&d.name).as_ref() == Some(&uuid))
-                .map(|d| d.name.clone())
-                .collect();
-            members.extend(stale);
-        }
         let array = format!("/dev/md{index}");
         // Before it stops: no new array may find the old file system.
         if target.health != Health::Incomplete {
@@ -555,11 +577,6 @@ pub fn destroy(index: u8) -> Result<(), Error> {
         }
     }
     Ok(())
-}
-
-/// The array that the first partition of a disk says it belongs to.
-fn array_of(disk: &str) -> Option<String> {
-    examine(disk)?.lines().find_map(|line| line.strip_prefix("MD_UUID=")).map(String::from)
 }
 
 /// Volume and UUID of an `mdadm --examine --scan` line, if the array is ours.

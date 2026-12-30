@@ -15,10 +15,7 @@ pub fn change(
     if network::pending(state) {
         return Err("Zuerst die neuen Netzeinstellungen bestätigen oder abwarten.".into());
     }
-    // A volume is just coming or going; its end applies the configuration.
-    if state.jobs.busy() {
-        return Err("Zuerst den laufenden Vorgang auf den Platten abwarten.".into());
-    }
+    state.idle()?;
     let mut config = apply::load(&state.config).map_err(|errors| errors.join("; "))?;
     edit(&mut config)?;
     state.save(&config)?;
@@ -96,6 +93,7 @@ fn add(state: &mut State, request: &Request) -> Result<Vec<String>, String> {
 }
 
 fn password(state: &mut State, request: &Request) -> Result<Vec<String>, String> {
+    state.idle()?;
     let name = request.field("name");
     let config = apply::load(&state.config).map_err(|errors| errors.join("; "))?;
     if !config.users.iter().any(|u| u.name == name) {
