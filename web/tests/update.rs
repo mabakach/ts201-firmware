@@ -258,3 +258,40 @@ fn image_groesser_als_partition() {
     says(&write_image(&mut flash, &image()).unwrap_err(), "Partition");
     assert!(flash.erased.is_empty());
 }
+
+use ts201_web::update::install::{partitions, ready};
+
+/// /proc/mtd of the TS-201.
+const PROC_MTD: &str = "dev:    size   erasesize  name\n\
+    mtd0: 00200000 00020000 \"Kernel\"\n\
+    mtd1: 00c00000 00020000 \"System\"\n\
+    mtd2: 00100000 00020000 \"Vendor\"\n\
+    mtd3: 00040000 00020000 \"U-Boot\"\n\
+    mtd4: 00020000 00020000 \"U-Boot Config\"\n\
+    mtd5: 000a0000 00020000 \"Config\"\n";
+
+const CMDLINE: &str = "console=ttyS0,115200 root=/dev/mtdblock1 rootfstype=squashfs ro\n";
+
+#[test]
+fn partitionen_des_geraets() {
+    let (kernel, system) = partitions(PROC_MTD).unwrap();
+    assert_eq!((kernel.number, kernel.size, kernel.sector), (0, 0x200000, 0x20000));
+    assert_eq!((system.number, system.size, system.sector), (1, 0xc00000, 0x20000));
+    assert_eq!(ready(PROC_MTD, CMDLINE), Ok(()));
+}
+
+#[test]
+fn partition_fehlt_oder_passt_nicht() {
+    says(&partitions(&PROC_MTD.replace("\"System\"", "\"Other\"")).unwrap_err(), "System");
+    says(&partitions(&PROC_MTD.replace("00c00000", "00d00000")).unwrap_err(), "System");
+    says(&partitions(&PROC_MTD.replace("00200000 00020000", "00200000 00000000")).unwrap_err(), "Kernel");
+    assert!(partitions("").is_err());
+}
+
+#[test]
+fn nur_das_system_aus_dem_flash() {
+    for cmdline in ["root=/dev/ram0", "root=/dev/mtdblock0", "root=/dev/mtdblock10",
+                    "root=/dev/mtdblock1 root=/dev/sda", "console=ttyS0"] {
+        says(&ready(PROC_MTD, cmdline).unwrap_err(), "Flash");
+    }
+}

@@ -16,6 +16,7 @@ python3 tests/test_mkupdate.py
 ./build.sh run python3 /src/tests/qemu_boot.py
 ./build.sh run python3 /src/tests/qemu_network.py
 ./build.sh run python3 /src/tests/qemu_persist.py
+./build.sh run python3 /src/tests/qemu_update.py
 ./build.sh run python3 /src/tests/qemu_disks.py
 ./build.sh run python3 /src/tests/qemu_services.py
 ./build.sh run python3 /src/tests/qemu_web.py

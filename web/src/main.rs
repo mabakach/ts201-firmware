@@ -4,7 +4,7 @@ use std::process::{Command, ExitCode, Stdio};
 
 use ts201_web::apply;
 use ts201_web::storage::{self, Error, Health, Mode, Smart};
-use ts201_web::{serve, ui};
+use ts201_web::{serve, ui, update};
 
 const CONFIG: &str = "/config/ts201.conf";
 const PASSWORDS: &str = "/config/ksmbd/ksmbdpwd.db";
@@ -13,6 +13,7 @@ const USAGE: &str = "usage: ts201-web --version
        ts201-web apply [--config <file>] [--root <dir>]
        ts201-web passwd <user>
        ts201-web serve
+       ts201-web flash <package>
        ts201-web storage list|status|mount
        ts201-web storage create --mode raid1|raid0|single --erase <disk>...
        ts201-web storage replace --erase <volume> <disk>
@@ -280,6 +281,7 @@ fn main() -> ExitCode {
         Some("apply") => apply_command(&args[1..]),
         Some("passwd") => passwd_command(&args[1..]),
         Some("serve") if args.len() == 1 => serve_command(),
+        Some("flash") if args.len() == 2 => update::install::install(Path::new(&args[1])).map_err(failed),
         Some("storage") => storage_command(&args[1..]),
         _ => Err(wrong_call()),
     };
