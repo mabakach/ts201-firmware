@@ -157,3 +157,104 @@ fn von_mkupdate_erzeugt() {
     assert!(done.success());
     assert_eq!(check(&output).unwrap().version, "9.9.9 (test)");
 }
+
+use ts201_web::update::flash::{write_image, Mtd};
+
+const SECTOR: usize = 64;
+
+/// A flash in memory: writing without erasing only clears bits.
+struct Flash {
+    data: Vec<u8>,
+    erased: Vec<usize>,
+    /// How many writes still go wrong.
+    faults: usize,
+}
+
+impl Flash {
+    fn new(sectors: usize) -> Flash {
+        Flash { data: vec![0; sectors * SECTOR], erased: Vec::new(), faults: 0 }
+    }
+}
+
+impl Mtd for Flash {
+    fn sector(&self) -> usize {
+        SECTOR
+    }
+
+    fn size(&self) -> usize {
+        self.data.len()
+    }
+
+    fn read(&mut self, offset: usize, buf: &mut [u8]) -> std::io::Result<()> {
+        buf.copy_from_slice(&self.data[offset..offset + buf.len()]);
+        Ok(())
+    }
+
+    fn erase(&mut self, offset: usize) -> std::io::Result<()> {
+        assert_eq!(offset % SECTOR, 0);
+        self.erased.push(offset);
+        self.data[offset..offset + SECTOR].fill(0xff);
+        Ok(())
+    }
+
+    fn write(&mut self, offset: usize, data: &[u8]) -> std::io::Result<()> {
+        for (at, byte) in data.iter().enumerate() {
+            self.data[offset + at] &= byte;
+        }
+        if self.faults > 0 {
+            self.faults -= 1;
+            self.data[offset] ^= 0x10;
+        }
+        Ok(())
+    }
+}
+
+/// Two and a half sectors that differ from each other.
+fn image() -> Vec<u8> {
+    (0..SECTOR * 5 / 2).map(|i| (i % 251) as u8).collect()
+}
+
+#[test]
+fn schreibt_image() {
+    let mut flash = Flash::new(4);
+    assert_eq!(write_image(&mut flash, &image()), Ok(4));
+    assert_eq!(flash.data[..image().len()], image());
+    assert!(flash.data[image().len()..].iter().all(|&b| b == 0xff));
+}
+
+#[test]
+fn gleiche_sektoren_bleiben() {
+    let mut flash = Flash::new(4);
+    write_image(&mut flash, &image()).unwrap();
+    flash.erased.clear();
+    assert_eq!(write_image(&mut flash, &image()), Ok(0));
+    assert!(flash.erased.is_empty());
+    let mut changed = image();
+    changed[SECTOR + 3] ^= 1;
+    assert_eq!(write_image(&mut flash, &changed), Ok(1));
+    assert_eq!(flash.erased, [SECTOR]);
+}
+
+#[test]
+fn ein_fehlversuch_wird_wiederholt() {
+    let mut flash = Flash::new(4);
+    flash.faults = 2;
+    assert_eq!(write_image(&mut flash, &image()), Ok(4));
+    assert_eq!(flash.data[..image().len()], image());
+}
+
+#[test]
+fn dreimal_falsch_ist_ein_fehler() {
+    let mut flash = Flash::new(4);
+    flash.faults = 3;
+    let message = write_image(&mut flash, &image()).unwrap_err();
+    says(&message, "0x0");
+    assert_eq!(flash.erased, [0, 0, 0]);
+}
+
+#[test]
+fn image_groesser_als_partition() {
+    let mut flash = Flash::new(2);
+    says(&write_image(&mut flash, &image()).unwrap_err(), "Partition");
+    assert!(flash.erased.is_empty());
+}
