@@ -13,6 +13,7 @@ Bricht beim ersten fehlgeschlagenen Schritt ab.
 | `tests/test_check_defconfig.py` | das Prüfskript für die Konfiguration selbst |
 | `tests/test_backup_flash.sh` | die Flash-Sicherung gegen ein nachgestelltes Gerät |
 | `tests/test_ts201_pic.py` | `ts201-pic` und die LED-Anzeige bei RAID-Fehlern, gegen ein Pseudo-Terminal |
+| `tests/test_mkupdate.py` | Kopf des Update-Pakets, was beim Bau abgelehnt wird |
 | `scripts/check-config.sh kernel` | alle verlangten Buildroot- und Kernel-Optionen sind gesetzt |
 | `tests/cpu_603e.py` | alle Programme des Images laufen mit `qemu-ppc -cpu 603e` |
 | `tests/test_image_size.py` | SquashFS höchstens 12 MB |
@@ -23,6 +24,7 @@ Bricht beim ersten fehlgeschlagenen Schritt ab.
 | `tests/qemu_network.py` | Rückfalladresse ohne DHCP, Ablösung durch eine spätere Zusage, vergebene Adresse, Ankündigung per mDNS |
 | `tests/qemu_boot.py` | nur lesbares Root, `/config` bleibt über Neustarts |
 | `tests/qemu_persist.py` | SSH-Host-Schlüssel und Anmeldeschlüssel bleiben |
+| `tests/qemu_update.py` | Update auf einem System, das aus einem nachgestellten Flash läuft: per Befehl und über die Weboberfläche, mit gespiegeltem Volume |
 | `tests/qemu_disks.py` | RAID 1/0 und Einzelplatten, Ausfall und Ersatz, fremde Platten unverändert |
 | `tests/qemu_services.py` | SMB-Rechte, Passwörter, fehlende Volumes, fehlerhafte Konfiguration |
 | `tests/qemu_web.py` | HTTPS, Zertifikat, Anmeldung, Netzänderung mit Rücknahme, Benutzer, Freigaben, Platten, SSH-Schlüssel, Uhr, Neustart |
@@ -43,6 +45,7 @@ Ein einzelner Systemtest: `./build.sh run python3 /src/tests/qemu_disks.py`
 
 - Kein QEMU-Board startet den Kernel auf einem 603e. Die Systemtests nutzen eine CPU 750; der Kernel auf dem 603e ist erst am Gerät prüfbar.
 - QEMU bildet weder Flash, SATA-Chip, Netzwerkchip, Uhr noch den Mikrocontroller des TS-201 nach.
+- Das Flash für `qemu_update.py` ist reserviertes RAM (`phram`). Löschzeiten und Fehler eines echten NOR-Flashs zeigt das nicht.
 - Der Speicherbedarf ist nur in QEMU gemessen (CPU 750, anderer Netz- und Plattenchip).
 - Grosse Schreibvorgänge lassen das System in QEMU für 10 Sekunden und mehr nicht antworten; ein SMB-Client mit 20 Sekunden Geduld bricht dann gelegentlich ab. Der Speichertest wartet darum länger. Ob das am Gerät auch passiert, ist offen.
 

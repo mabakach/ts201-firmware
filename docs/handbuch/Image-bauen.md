@@ -51,7 +51,10 @@ Dieses Image enthält den erzeugten **öffentlichen** Schlüssel. Es ist damit p
     mkdir -p local/flash
     ./build.sh run cat /output/images/cuImage.ts201-nas > local/flash/cuImage.ts201-nas
     ./build.sh run cat /output/images/rootfs.squashfs > local/flash/rootfs.squashfs
+    ./build.sh run sh -c 'cat /output/images/ts201-*.update' > local/flash/ts201.update
     unset TS201_OUTPUT
+
+`ts201-<Version>.update` enthält Kernel und System für das [Update über die Weboberfläche](Bedienung.md#aktualisieren). Die Version steht in der Datei `VERSION`.
 
 Der Kernel darf höchstens 2 MB gross sein, weil QNAPs U-Boot nicht mehr lädt. Was zum Start nicht nötig ist (SATA, RAID, ext4, Netzwerk, SMB-Server), liegt als Modul im System. Dieses Image enthält keine Schlüssel und Passwörter. Schreiben: [Flash schreiben und zurück zu QNAP](../hardware/ts201-wiederherstellung.md).
 

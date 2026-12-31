@@ -24,6 +24,7 @@ Verbindung zu QNAP.
 | Platten erkennen, SMART lesen, RAID 1 anlegen | am Gerät geprüft |
 | SSH mit hinterlegtem Schlüssel | am Gerät geprüft |
 | SMB-Freigabe: Datei kopieren und wieder öffnen | am Gerät geprüft |
+| [Update über die Weboberfläche](docs/handbuch/Bedienung.md#aktualisieren) | in QEMU geprüft |
 | Zurück zu QNAP | am Gerät ungeprüft |
 
 Ausführliche Dokumentation: [Handbuch](docs/handbuch/README.md). Entwurf und Pläne

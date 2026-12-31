@@ -51,3 +51,5 @@ Vor jedem Schreiben ins Flash, aus dem laufenden RAM-System heraus, nur lesend:
 4. Nach dem Neustart im Browser `https://ts201.local` öffnen und sofort das Passwort vergeben.
 
 U-Boot und der Vendor-Bereich bleiben unverändert. In der U-Boot-Umgebung ändert sich nur `bootcmd`.
+
+Spätere Versionen werden [über die Weboberfläche](Bedienung.md#aktualisieren) installiert.

@@ -26,6 +26,9 @@ Der freie Platz auf dem Mac wächst nicht, wenn man Volumes löscht: die Datei d
 
 | Symptom | Vorgehen |
 |---|---|
+| Update: „Nicht angenommen“ oder Meldung zur Datei | Datei neu bauen oder neu übertragen; es wurde nichts geschrieben |
+| Update: LED bleibt rot, kein Neustart | **nicht ausschalten**; serielle Konsole anschliessen und die Meldung lesen, dann [neu schreiben](../hardware/ts201-wiederherstellung.md) |
+| `Ein Update läuft bereits` | läuft wirklich keines mehr, neu starten |
 | Warnung `no configuration storage` | `/config` liegt im RAM; Einstellungen gehen beim Ausschalten verloren |
 | Freigabe fehlt | Meldungen von `ts201-web apply` lesen |
 | Passwort der Weboberfläche vergessen oder abgelehnt | [Weboberfläche](Bedienung.md#weboberfläche) |

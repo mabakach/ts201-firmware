@@ -41,7 +41,7 @@ Die Liste samt Lizenzen erzeugt `./build.sh legal-info`; die installierten Versi
 
 ## Aktualisieren
 
-Einen Update-Mechanismus am Gerät gibt es nicht. Aktualisiert wird immer im Repo, dann wird neu gebaut und getestet.
+Aktualisiert wird im Repo, dann wird neu gebaut und getestet. Auf das Gerät kommt die neue Version als [Update-Paket über die Weboberfläche](Bedienung.md#aktualisieren). Vor einem Release die Datei `VERSION` erhöhen.
 
 ### Buildroot (und damit alle Pakete)
 

@@ -97,6 +97,27 @@ Unter „System“:
 - Passwort der Oberfläche ändern; andere Anmeldungen enden dabei.
 - Neu starten und herunterfahren, jeweils mit Rückfrage.
 
+## Aktualisieren
+
+> In QEMU geprüft, am Gerät noch nicht. Solange das so ist, das serielle Kabel nicht weglegen.
+
+Kernel und System werden zusammen mit einer Datei `ts201-<Version>.update` ersetzt. [Bauen](Image-bauen.md#image-fürs-flash) erzeugt sie.
+
+1. Unter „System“, Abschnitt „Aktualisieren“, die Datei wählen und hochladen.
+2. Das Gerät prüft die Datei und zeigt die installierte und die neue Version mit Baudatum. Auch eine ältere Version lässt sich installieren.
+3. „Installieren“. **Nicht ausschalten.** Die Status-LED ist während des Schreibens rot.
+4. Nach einigen Minuten startet das Gerät neu, die LED wird grün. „Info“ zeigt die neue Version.
+
+Einstellungen, Schlüssel, Passwörter und die Daten auf den Platten bleiben. U-Boot, seine Umgebung und der Vendor-Bereich werden nie geschrieben.
+
+Abgelehnt wird eine Datei, die kein Paket für das TS-201 ist, unvollständig oder beschädigt. Nicht installiert wird, solange ein Vorgang auf den Platten läuft oder eine Netzänderung unbestätigt ist, und nur, wenn das System aus dem Flash läuft. Während des Schreibens nimmt das Gerät keine Änderung mehr an; die Dateifreigaben sind beendet.
+
+**Das Kabel wird wieder nötig**, wenn während des Schreibens der Strom ausfällt, das Schreiben misslingt oder das neue Image nicht startet. Es gibt im Flash keinen Platz für eine zweite Kopie. Dann: [Flash schreiben und zurück zu QNAP](../hardware/ts201-wiederherstellung.md). Misslingt das Schreiben, startet das Gerät nicht neu, die LED bleibt rot, und die serielle Konsole meldet `UPDATE FAILED`.
+
+Ohne Oberfläche, per SSH (die Verbindung bleibt dabei stehen):
+
+    ts201-web flash /tmp/ts201-0.2.0.update
+
 ## Benutzer und Freigaben
 
 In der Oberfläche unter „Benutzer“ und „Freigaben“. Passwörter für SMB brauchen dort mindestens 8 Zeichen. Das Löschen einer Freigabe lässt die Dateien liegen. Solange eine Netzänderung nicht bestätigt ist, lassen sich Benutzer und Freigaben nicht ändern.

@@ -28,6 +28,12 @@ Startreihenfolge: `S05storage` (Volumes), `S30persist` (Schlüssel), `S35apply` 
 
 `lighttpd` (Benutzer `www-data`) macht HTTPS und reicht an `ts201-web serve` (root) über `/run/ts201/web.sock` weiter.
 
+## Update
+
+Das Paket besteht aus einem Textkopf (`TS201-UPDATE 1`, Gerät, Version, Baudatum, je Teil Länge und SHA-256), Kernel und System (`board/ts201/mkupdate.py`). `ts201-web serve` nimmt es als `/tmp/ts201-update.pkg` an, prüft es und startet `ts201-web flash`.
+
+Das System läuft aus der Partition, die überschrieben wird. `ts201-web flash` liest darum das ganze Paket ins RAM, beendet die Freigaben, hängt die Volumes aus, hält sich selbst und `init` im Speicher fest und stoppt alle anderen Prozesse. Dann schreibt es System und Kernel sektorweise, liest jeden Sektor zurück (bis zu drei Versuche) und startet neu. Unveränderte Sektoren bleiben stehen.
+
 ## Verzeichnisse im Repo
 
 | Pfad | Inhalt |

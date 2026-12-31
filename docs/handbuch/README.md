@@ -33,6 +33,7 @@ Neue, inoffizielle Firmware für das NAS QNAP TS-201, gebaut mit Buildroot. Das 
 | Platten erkennen, SMART lesen, RAID 1 anlegen | am Gerät geprüft |
 | SSH mit hinterlegtem Schlüssel | am Gerät geprüft |
 | SMB-Freigabe: Datei kopieren und wieder öffnen | am Gerät geprüft |
+| [Update über die Weboberfläche](Bedienung.md#aktualisieren) | in QEMU geprüft |
 | Zurück zu QNAP | am Gerät ungeprüft |
 
 ## Gerät
