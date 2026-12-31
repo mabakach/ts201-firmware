@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""`ts201-web flash` on a system that runs from a simulated flash.
+"""An update on a system that runs from a simulated flash: first with
+`ts201-web flash`, then from the web interface.
 
 The flash is memory the kernel does not use (phram), divided into System and
 Kernel by mtdparts=. The memory of the guest is a file, so what was written is
 there to check and to boot from again. (mtdblock on block2mtd hangs.)
 """
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +14,8 @@ from pathlib import Path
 import pexpect
 
 from qemu import IMAGES, SSH_PORT, Checks, Guest, blank
+from qemu_web import (FORWARD, HTTPS, PASSWORD, Browser, confirmed, fetch,
+                      finished, login)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "board/ts201"))
 from mkupdate import KERNEL_SIZE, SYSTEM_SIZE, package  # noqa: E402
@@ -39,11 +43,11 @@ def flash_image(system: bytes, kernel: bytes) -> bytes:
     return system.ljust(SYSTEM_SIZE, b"\xff") + kernel.ljust(KERNEL_SIZE, b"\xff")
 
 
-def guest_with(flash: bytes, disks: list[str]) -> Guest:
+def guest_with(flash: bytes, disks: list[str], forward: tuple[str, ...] = ()) -> Guest:
     """Boot with this content of the flash; what the guest writes stays in RAM."""
     Path("/tmp/flash.img").write_bytes(flash)
     Path(RAM).unlink(missing_ok=True)
-    return Guest(disks, root="/dev/mtdblock0", append=APPEND, snapshot=False, extra=(
+    return Guest(disks, root="/dev/mtdblock0", append=APPEND, snapshot=False, forward=forward, extra=(
         "-object", f"memory-backend-file,id=ram,size=128M,mem-path={RAM},share=on",
         "-machine", "memory-backend=ram",
         "-device", f"loader,file=/tmp/flash.img,addr={FLASH_AT:#x},force-raw=on"))
@@ -71,6 +75,77 @@ def host_key() -> str:
     return scan.stdout.strip()
 
 
+def configuration() -> str:
+    config = blank("/tmp/config.img", 64)
+    subprocess.run([MKFS, "-q", "-F", "-L", "ts201-config", config], check=True)
+    return config
+
+
+def upload(browser: Browser, data: bytes) -> tuple[int, str]:
+    """Send a package as the form of the system page does."""
+    boundary = "----ts201test"
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"csrf\"\r\n\r\n"
+            f"{browser.csrf}\r\n--{boundary}\r\nContent-Disposition: form-data; "
+            "name=\"package\"; filename=\"ts201.update\"\r\n"
+            "Content-Type: application/octet-stream\r\n\r\n").encode()
+    body += data + f"\r\n--{boundary}--\r\n".encode()
+    headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+    if browser.cookie:
+        headers["Cookie"] = browser.cookie
+    status, _, page = fetch(f"https://127.0.0.1:{HTTPS}/update", body, headers)
+    token = re.search(r'name="csrf" value="([^"]*)"', page)
+    if token:
+        browser.csrf = token.group(1)
+    return status, page
+
+
+def web_checks(checks: Checks, old: bytes, system: bytes, good: bytes, bad: bytes) -> None:
+    """With a mirrored volume in use: what a person does in the browser."""
+    disks = [configuration(), blank("/tmp/one.img", 2048), blank("/tmp/two.img", 2048)]
+    with guest_with(flash_image(old, OLD_KERNEL), disks, FORWARD) as guest:
+        browser = Browser()
+        browser.open("/setup")
+        status = browser.open("/setup", {"password": PASSWORD, "repeat": PASSWORD})[0]
+        checks.check("password set", status == 303, status)
+        browser.open("/")
+        status = confirmed(browser, "/storage/create",
+                           {"mode": "raid1", "disk_sdb": "on", "disk_sdc": "on"})
+        checks.check("mirror created", status == 303, status)
+        checks.check("mirror clean", *finished(browser, "raid1, in Ordnung", 900))
+        checks.expect(guest, "echo data > /data/vol1/probe && echo ok", r"^ok$")
+
+        status, page = upload(Browser(), good)
+        checks.check("no upload without a login", status == 403, (status, page[-300:]))
+        checks.expect(guest, "ls /tmp | grep -c ts201-update", r"^0$")
+
+        browser.open("/system")
+        status, page = upload(browser, bad)
+        checks.check("a damaged package is reported",
+                     status == 200 and "beschädigt" in page, (status, page[-600:]))
+        checks.expect(guest, "ls /tmp | grep -c ts201-update", r"^0$")
+
+        status, page = upload(browser, good)
+        checks.check("the versions are shown",
+                     status == 200 and "9.9.9 vom test" in page, (status, page[-900:]))
+        status, _, page = browser.open("/update/install", {"version": "9.9.9", "built": "test"})
+        checks.check("the update starts", status == 200 and "wird aktualisiert" in page,
+                     (status, page[-600:]))
+        guest.expect(pexpect.EOF)
+    written = flash_now()
+    checks.check("the flash holds the new system and kernel",
+                 written == flash_image(system, NEW_KERNEL))
+    with guest_with(written, disks, FORWARD) as guest:
+        browser = Browser()
+        login(checks, browser, PASSWORD, 303)
+        status, _, page = browser.open("/info")
+        checks.check("the info page shows the new version", "<dd>9.9.9</dd>" in page,
+                     (status, page[-600:]))
+        checks.expect(guest, "cat /data/vol1/probe", r"^data$")
+        # Stopped cleanly: the mirror does not have to be compared again.
+        checks.expect(guest, "ts201-web storage status", r"^vol1 clean$")
+        guest.shutdown()
+
+
 def main() -> int:
     checks = Checks()
     old = Path(f"{IMAGES}/rootfs.squashfs").read_bytes()
@@ -78,8 +153,7 @@ def main() -> int:
     good = package(NEW_KERNEL, system, "9.9.9", "test")
     bad = good[:-1] + bytes([good[-1] ^ 1])
     flash = flash_image(old, OLD_KERNEL)
-    config = blank("/tmp/config.img", 64)
-    subprocess.run([MKFS, "-q", "-F", "-L", "ts201-config", config], check=True)
+    config = configuration()
     # The packages come into the guest on a disk of their own.
     Path("/tmp/packages.img").write_bytes((good + bad).ljust((len(good + bad) // MIB + 1) * MIB, b"\0"))
     disks = [config, "/tmp/packages.img"]
@@ -111,6 +185,7 @@ def main() -> int:
             again = host_key()
             checks.check("SSH host key unchanged", bool(key) and again == key, again)
             guest.shutdown()
+        web_checks(checks, old, system, good, bad)
     except (pexpect.TIMEOUT, pexpect.EOF, subprocess.TimeoutExpired) as error:
         checks.check("guest answers", False, type(error).__name__)
     return checks.result()
