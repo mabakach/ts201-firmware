@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SSH host key and authorized keys survive a reboot."""
+"""SSH host key, authorized keys and SMB server ID survive a reboot."""
 import subprocess
 import sys
 import tempfile
@@ -17,6 +17,14 @@ def host_key() -> str:
     return scan.stdout.strip()
 
 
+def server_id(guest: Guest) -> str:
+    """The ID ksmbd gives itself; written when the server first starts."""
+    status, output = guest.run(
+        "for i in $(seq 30); do [ -s /etc/ksmbd/ksmbd.subauth ] && break;"
+        " sleep 1; done; cat /etc/ksmbd/ksmbd.subauth")
+    return output if status == 0 else ""
+
+
 def main() -> int:
     checks = Checks()
     root = f"{IMAGES}/rootfs.squashfs"
@@ -32,6 +40,8 @@ def main() -> int:
             with Guest([root, config], snapshot=False) as guest:
                 before = host_key()
                 checks.check("host key offered", "ssh-ed25519" in before, before)
+                identity = server_id(guest)
+                checks.check("SMB server has an ID", bool(identity), identity)
                 checks.expect(
                     guest, f"echo '{public}' > /config/ssh/authorized_keys && echo ok",
                     r"^ok$")
@@ -40,6 +50,9 @@ def main() -> int:
                 after = host_key()
                 checks.check("host key unchanged after reboot",
                              bool(after) and after == before, after)
+                again = server_id(guest)
+                checks.check("SMB server ID unchanged after reboot",
+                             bool(again) and again == identity, again)
                 login = guest.ssh("-i", str(key), command="uname -m")
                 checks.check("stored key may log in",
                              login.stdout.strip() == "ppc",

@@ -11,6 +11,11 @@ done
 rm -rf "$1/etc/avahi/services"
 ln -s /run/ts201/avahi-services "$1/etc/avahi/services"
 
+# ksmbd keeps the ID of the server here and replaces the file by renaming, so
+# the whole directory has to be writable and kept. S60ksmbd creates it.
+rm -rf "$1/etc/ksmbd"
+ln -s /config/ksmbd "$1/etc/ksmbd"
+
 # What the info page shows: version, build time and the packages.
 here=$(dirname "$0")
 revision=${TS201_REVISION:+ ($TS201_REVISION)}
