@@ -4,8 +4,8 @@ Neue, inoffizielle Firmware für das NAS QNAP TS-201 (PowerPC 603e, 128 MB RAM,
 16 MB Flash), gebaut mit Buildroot und Linux 6.18. Das Projekt steht in keiner
 Verbindung zu QNAP.
 
-> **Stand: seit dem 31.12.2026 auf einem Gerät (Board V200) installiert.** Dateifreigaben
-> sind am Gerät noch ungeprüft. Wer die Firmware auf ein TS-201 schreibt,
+> **Stand: seit dem 31.12.2026 auf einem Gerät (Board V200) installiert.** Die Rückkehr
+> zu QNAP ist noch ungeprüft. Wer die Firmware auf ein TS-201 schreibt,
 > kann das Gerät unbrauchbar machen und Daten verlieren. Es gibt keine Garantie.
 
 ## Was es kann
@@ -23,7 +23,8 @@ Verbindung zu QNAP.
 | Flash sichern und schreiben ([Installation](docs/handbuch/Installation.md)) | am Gerät geprüft |
 | Platten erkennen, SMART lesen, RAID 1 anlegen | am Gerät geprüft |
 | SSH mit hinterlegtem Schlüssel | am Gerät geprüft |
-| Zurück zu QNAP, Freigaben über SMB | am Gerät ungeprüft | am Gerät ungeprüft |
+| SMB-Freigabe: Datei kopieren und wieder öffnen | am Gerät geprüft |
+| Zurück zu QNAP | am Gerät ungeprüft |
 
 Ausführliche Dokumentation: [Handbuch](docs/handbuch/README.md). Entwurf und Pläne
 liegen unter `docs/superpowers/`.

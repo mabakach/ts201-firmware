@@ -2,7 +2,7 @@
 
 Neue, inoffizielle Firmware für das NAS QNAP TS-201, gebaut mit Buildroot. Das Projekt steht in keiner Verbindung zu QNAP.
 
-> **Seit dem 31.12.2026 auf einem Gerät (Board V200) installiert.** Dateifreigaben sind am Gerät noch ungeprüft. Wo „in QEMU geprüft“ steht, ist nur das gemeint; QEMU bildet das TS-201 nicht nach.
+> **Seit dem 31.12.2026 auf einem Gerät (Board V200) installiert.** Die Rückkehr zu QNAP ist noch ungeprüft. Wo „in QEMU geprüft“ steht, ist nur das gemeint; QEMU bildet das TS-201 nicht nach.
 
 ## Seiten
 
@@ -32,7 +32,8 @@ Neue, inoffizielle Firmware für das NAS QNAP TS-201, gebaut mit Buildroot. Das 
 | [Flash sichern](Installation.md#flash-sichern) und [ins Flash schreiben](Installation.md#ins-flash-schreiben) | am Gerät geprüft |
 | Platten erkennen, SMART lesen, RAID 1 anlegen | am Gerät geprüft |
 | SSH mit hinterlegtem Schlüssel | am Gerät geprüft |
-| Zurück zu QNAP, Freigaben über SMB | am Gerät ungeprüft | am Gerät ungeprüft |
+| SMB-Freigabe: Datei kopieren und wieder öffnen | am Gerät geprüft |
+| Zurück zu QNAP | am Gerät ungeprüft |
 
 ## Gerät
 
