@@ -1003,7 +1003,7 @@ fn waehrend_installation_keine_aenderung() {
     }
     let request = upload_request(&browser);
     assert_eq!(ts201_web::ui::accept_upload(&mut browser.state, &request), Err(409));
-    assert!(path.exists());
+    assert!(path.with_file_name("ts201-install.pkg").exists());
     assert!(!browser.calls.0.lock().unwrap().iter().any(|c| c.starts_with("power")));
 }
 
@@ -1025,4 +1025,44 @@ fn ohne_sitzung_weiterleitung() {
     assert_eq!(installs(&browser), 0);
     let request = upload_request(&browser);
     assert_eq!(ts201_web::ui::accept_upload(&mut browser.state, &request), Err(403));
+}
+
+#[test]
+fn nach_neustart_keine_installation() {
+    let (mut browser, _) = updating("reboot-pending");
+    browser.post("/system/power", &[("action", "reboot"), ("sure", "yes")]);
+    let body = browser.post("/update/install", &SHOWN).body;
+    assert!(body.contains("startet neu"), "{body}");
+    assert_eq!(installs(&browser), 0);
+    let request = upload_request(&browser);
+    assert_eq!(ts201_web::ui::accept_upload(&mut browser.state, &request), Err(409));
+}
+
+#[test]
+fn installiert_wird_eine_eigene_kopie() {
+    let (mut browser, path) = updating("private");
+    check_page(&mut browser, &path);
+    browser.post("/update/install", &SHOWN);
+    // An upload that was still under way cannot replace what gets written.
+    assert!(browser.calls.0.lock().unwrap().contains(&"install ts201-install.pkg".to_string()));
+    assert!(!path.exists());
+}
+
+#[test]
+fn unbestaetigtes_paket_wird_geloescht() {
+    let (mut browser, path) = updating("expired");
+    check_page(&mut browser, &path);
+    browser.state.tick(browser.now + Duration::from_secs(9 * 60));
+    assert!(path.exists());
+    browser.state.tick(browser.now + Duration::from_secs(11 * 60));
+    assert!(!path.exists());
+}
+
+#[test]
+fn gescheiterte_installation_gibt_den_speicher_frei() {
+    let (mut browser, path) = updating("free");
+    browser.post("/update/install", &SHOWN);
+    *browser.calls.5.lock().unwrap() = Some("kaputt".into());
+    browser.state.tick(browser.now);
+    assert!(!path.exists() && !path.with_file_name("ts201-install.pkg").exists());
 }

@@ -104,7 +104,7 @@ Unter „System“:
 Kernel und System werden zusammen mit einer Datei `ts201-<Version>.update` ersetzt. [Bauen](Image-bauen.md#image-fürs-flash) erzeugt sie.
 
 1. Unter „System“, Abschnitt „Aktualisieren“, die Datei wählen und hochladen.
-2. Das Gerät prüft die Datei und zeigt die installierte und die neue Version mit Baudatum. Auch eine ältere Version lässt sich installieren.
+2. Das Gerät prüft die Datei und zeigt die installierte und die neue Version mit Baudatum. Auch eine ältere Version lässt sich installieren. Ein Paket, das nach 10 Minuten nicht installiert ist, wird gelöscht.
 3. „Installieren“. **Nicht ausschalten.** Die Status-LED ist während des Schreibens rot.
 4. Nach einigen Minuten startet das Gerät neu, die LED wird grün. „Info“ zeigt die neue Version.
 

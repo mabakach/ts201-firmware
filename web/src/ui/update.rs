@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use crate::http::{Request, Response};
 use crate::update::package::{check, Package};
@@ -11,6 +12,20 @@ use super::{html, network, page, redirect, system, State};
 /// Where an uploaded package is until it is installed or discarded.
 pub fn package_path(state: &State) -> PathBuf {
     state.root.join("tmp/ts201-update.pkg")
+}
+
+/// How long an uploaded package waits for "Installieren".
+const KEPT: Duration = Duration::from_secs(10 * 60);
+
+/// The name a package gets when it is installed: no upload writes there.
+fn install_path(state: &State) -> PathBuf {
+    package_path(state).with_file_name("ts201-install.pkg")
+}
+
+/// Free the memory the packages take.
+pub fn remove_packages(state: &State) {
+    let _ = fs::remove_file(package_path(state));
+    let _ = fs::remove_file(install_path(state));
 }
 
 fn installed(state: &State, key: &str) -> String {
@@ -68,12 +83,15 @@ fn refused(state: &State, csrf: &str, message: &str) -> Response {
 }
 
 /// POST /update, with the file already written.
-pub fn upload(state: &mut State, request: &Request, csrf: &str) -> Response {
+pub fn upload(state: &mut State, request: &Request, csrf: &str, now: Instant) -> Response {
     let Some(path) = request.upload.as_deref() else {
         return refused(state, csrf, "Keine Datei ausgewählt.");
     };
     match check(path) {
-        Ok(found) => versions(state, &found, csrf, ""),
+        Ok(found) => {
+            state.discard_at = Some(now + KEPT);
+            versions(state, &found, csrf, "")
+        }
         Err(message) => {
             let _ = fs::remove_file(path);
             refused(state, csrf, &message)
@@ -91,7 +109,12 @@ fn start(state: &mut State, request: &Request, csrf: &str, path: &Path) -> Resul
         let notice = "Inzwischen wurde ein anderes Paket hochgeladen. Bitte nochmals prüfen.";
         return Ok(versions(state, &found, csrf, notice));
     }
-    state.system.install(path)?;
+    let private = install_path(state);
+    fs::rename(path, &private).map_err(|e| format!("Das Paket lässt sich nicht bereitstellen: {e}"))?;
+    if let Err(message) = state.system.install(&private) {
+        let _ = fs::rename(&private, path);
+        return Err(message);
+    }
     state.installing = true;
     state.update_error = None;
     Ok(running())

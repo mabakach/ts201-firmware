@@ -118,7 +118,10 @@ fn power(state: &mut State, request: &Request, csrf: &str) -> Response {
         return page(200, "Bestätigen", &body);
     }
     match state.system.power(reboot) {
-        Ok(()) => page(200, "System", &format!("<p>Das Gerät wird {what}.</p>")),
+        Ok(()) => {
+            state.stopping = true;
+            page(200, "System", &format!("<p>Das Gerät wird {what}.</p>"))
+        }
         Err(error) => show(state, csrf, &html::message(&error)),
     }
 }

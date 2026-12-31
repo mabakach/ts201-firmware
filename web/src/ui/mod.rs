@@ -61,6 +61,10 @@ pub struct State {
     /// The flash is being written; nothing may change any more.
     installing: bool,
     update_error: Option<String>,
+    /// The device was told to restart or power off.
+    stopping: bool,
+    /// When an uploaded package that nobody installs is deleted.
+    discard_at: Option<Instant>,
 }
 
 impl State {
@@ -68,7 +72,8 @@ impl State {
         let mut state =
             State { config, root, system: system.into(), jobs: Default::default(),
                     sessions: auth::Sessions::new(), probe_limit: PROBE_LIMIT,
-                    revert_at: None, installing: false, update_error: None };
+                    revert_at: None, installing: false, update_error: None,
+                    stopping: false, discard_at: None };
         if network::pending(&state) {
             state.revert_at = Some(Instant::now() + network::CONFIRM);
         }
@@ -91,14 +96,23 @@ impl State {
             if let Some(error) = self.system.install_failure() {
                 self.installing = false;
                 self.update_error = Some(error);
+                update::remove_packages(self);
             }
             return;
+        }
+        if self.discard_at.is_some_and(|at| now >= at) {
+            update::remove_packages(self);
+            self.discard_at = None;
         }
         network::tick(self, now);
     }
 
     /// A volume may be coming or going; its end applies the configuration.
     fn idle(&mut self) -> Result<(), String> {
+        // An update begun now could be killed half way by the restart.
+        if self.stopping {
+            return Err("Das Gerät startet neu oder fährt herunter.".into());
+        }
         if self.installing {
             return Err("Das Gerät wird gerade aktualisiert.".into());
         }
@@ -261,7 +275,7 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
         }
         ("GET", "/system") if state.installing => update::running(),
         ("GET", "/system") => system::show(state, &csrf, ""),
-        ("POST", "/update") => update::upload(state, request, &csrf),
+        ("POST", "/update") => update::upload(state, request, &csrf, now),
         ("POST", "/update/install") => update::install(state, request, &csrf),
         ("POST", "/update/discard") => update::discard(state),
         ("POST", "/system/ssh" | "/system/time" | "/system/clock" | "/system/password" | "/system/power") => {

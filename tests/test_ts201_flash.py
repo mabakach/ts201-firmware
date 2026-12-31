@@ -10,7 +10,8 @@ from test_ts201_image import IMAGES, PARTITIONS, check, holds_xz_elf, node
 import test_ts201_image as ram
 
 CMDLINE = "console=ttyS0,115200 root=/dev/mtdblock1 rootfstype=squashfs ro"
-WRITABLE = {"Config"}
+# The update writes Kernel and System, the settings live in Config.
+WRITABLE = {"Kernel", "System", "Config"}
 
 
 def main() -> int:
