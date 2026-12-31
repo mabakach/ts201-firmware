@@ -17,12 +17,15 @@ fn connection(stream: UnixStream, state: &Mutex<State>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     // Read before taking the lock: a slow sender must not stop the others.
-    let request = http::read(&mut BufReader::new(&stream));
+    let lock = || state.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut upload = false;
+    let request = http::read_with(&mut BufReader::new(&stream), |request| {
+        upload = true;
+        ui::accept_upload(&mut lock(), request)
+    });
     let response = match request {
-        Ok(request) => {
-            let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
-            ui::handle(&mut state, &request)
-        }
+        Ok(request) => ui::handle(&mut lock(), &request),
+        Err(status) if upload => ui::upload_refused(status),
         Err(status) => Response { status, headers: Vec::new(), body: String::new() },
     };
     let _ = http::write(&mut &stream, &response);

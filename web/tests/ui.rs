@@ -111,7 +111,7 @@ impl Browser {
     }
 
     fn send(&mut self, method: &str, path: &str, form: Vec<(String, String)>) -> Response {
-        let request = Request { method: method.into(), path: path.into(), cookie: self.cookie.clone(), form };
+        let request = Request { method: method.into(), path: path.into(), cookie: self.cookie.clone(), form, upload: None };
         let response = handle_at(&mut self.state, &request, self.now);
         for (name, value) in &response.headers {
             if *name == "Set-Cookie" {

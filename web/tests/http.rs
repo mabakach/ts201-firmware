@@ -52,3 +52,123 @@ fn a_response_has_its_length_and_the_headers_of_every_page() {
     }
     assert!(text.ends_with("\r\n\r\nü"), "{text}");
 }
+
+use std::path::{Path, PathBuf};
+use ts201_web::http::{read_with, Request, UPLOAD_LIMIT};
+
+const BOUNDARY: &str = "----x7MA4YWxk";
+
+fn directory(name: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("ts201-http-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).unwrap();
+    path
+}
+
+fn field(name: &str, value: &str) -> Vec<u8> {
+    format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").into_bytes()
+}
+
+fn file(content: &[u8]) -> Vec<u8> {
+    let head = format!(
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"package\"; filename=\"a.update\"\r\n\
+         Content-Type: application/octet-stream\r\n\r\n"
+    );
+    [head.as_bytes(), content, b"\r\n"].concat()
+}
+
+fn upload(path: &str, parts: &[Vec<u8>]) -> Vec<u8> {
+    let body = [parts.concat(), format!("--{BOUNDARY}--\r\n").into_bytes()].concat();
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nContent-Type: multipart/form-data; boundary={BOUNDARY}\r\n\
+         Content-Length: {}\r\n\r\n",
+        body.len()
+    );
+    [head.into_bytes(), body].concat()
+}
+
+/// Take the upload if the token before the file is right.
+fn take(data: &[u8], target: &Path) -> Result<Request, u16> {
+    read_with(&mut Cursor::new(data), |request| match request.field("csrf") {
+        "right" => Ok(target.to_path_buf()),
+        _ => Err(403),
+    })
+}
+
+fn files(directory: &Path) -> usize {
+    std::fs::read_dir(directory).unwrap().count()
+}
+
+/// Binary data with line ends, long runs without any and things that look
+/// almost like the end of the part.
+fn content() -> Vec<u8> {
+    let mut data: Vec<u8> = (0..300_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+    data.extend_from_slice(b"\r\n--\r\n\r\n----x7MA4YWx\r\n\n\r");
+    data.extend(std::iter::repeat(b'a').take(200_000));
+    data.extend_from_slice(format!("--{BOUNDARY}").as_bytes());
+    data.extend_from_slice(b"\r\n");
+    data
+}
+
+#[test]
+fn upload_schreibt_die_datei() {
+    let directory = directory("good");
+    let target = directory.join("pkg");
+    let request = take(&upload("/update", &[field("csrf", "right"), file(&content())]), &target).unwrap();
+    assert_eq!(request.upload.as_deref(), Some(target.as_path()));
+    assert_eq!(request.field("csrf"), "right");
+    assert_eq!(std::fs::read(&target).unwrap(), content());
+    assert_eq!(files(&directory), 1);
+}
+
+#[test]
+fn abgebrochener_upload_hinterlaesst_nichts() {
+    let directory = directory("cut");
+    let whole = upload("/update", &[field("csrf", "right"), file(&content())]);
+    for keep in [whole.len() - 1, whole.len() - 40, whole.len() / 2] {
+        assert_eq!(take(&whole[..keep], &directory.join("pkg")).unwrap_err(), 400, "{keep}");
+        assert_eq!(files(&directory), 0, "{keep}");
+    }
+}
+
+#[test]
+fn zu_grosser_upload() {
+    let directory = directory("big");
+    let head = format!(
+        "POST /update HTTP/1.1\r\nContent-Type: multipart/form-data; boundary={BOUNDARY}\r\n\
+         Content-Length: {}\r\n\r\n",
+        UPLOAD_LIMIT + 1
+    );
+    assert_eq!(take(head.as_bytes(), &directory.join("pkg")).unwrap_err(), 413);
+    assert_eq!(files(&directory), 0);
+}
+
+#[test]
+fn abgelehnt_vor_dem_schreiben() {
+    let directory = directory("refused");
+    let data = upload("/update", &[field("csrf", "wrong"), file(&content())]);
+    let mut stream = Cursor::new(&data[..]);
+    let result = read_with(&mut stream, |_| Err(409));
+    assert_eq!(result.unwrap_err(), 409);
+    // Read to the end, or lighttpd could not take the answer.
+    assert_eq!(stream.position(), data.len() as u64);
+    assert_eq!(files(&directory), 0);
+}
+
+#[test]
+fn token_fehlt_oder_nach_der_datei() {
+    let directory = directory("token");
+    for parts in [vec![file(b"x")], vec![file(b"x"), field("csrf", "right")]] {
+        let error = take(&upload("/update", &parts), &directory.join("pkg")).unwrap_err();
+        assert!(error == 403 || error == 400, "{error}");
+        assert_eq!(files(&directory), 0);
+    }
+}
+
+#[test]
+fn andere_adresse_bleibt_bei_64_kib() {
+    let directory = directory("other");
+    let data = upload("/users/add", &[field("csrf", "right"), file(&content())]);
+    assert_eq!(take(&data, &directory.join("pkg")).unwrap_err(), 413);
+    assert_eq!(files(&directory), 0);
+}

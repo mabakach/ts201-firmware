@@ -119,6 +119,29 @@ fn redirect(target: &str) -> Response {
     Response { status: 303, headers: vec![("Location", target.into())], body: String::new() }
 }
 
+/// Where an uploaded package is written, or why it is not taken. Asked before
+/// a byte of the file is stored.
+pub fn accept_upload(state: &mut State, request: &Request) -> Result<PathBuf, u16> {
+    match state.sessions.find(request, Instant::now()) {
+        Some(csrf) if request.field("csrf") == csrf => {}
+        _ => return Err(403),
+    }
+    state.idle().map_err(|_| 409u16)?;
+    Ok(state.root.join("tmp/ts201-update.pkg"))
+}
+
+/// The answer to an upload that was not taken.
+pub fn upload_refused(status: u16) -> Response {
+    let reason = match status {
+        403 => "Nicht angemeldet, oder das Formular ist abgelaufen.",
+        409 => "Zuerst den laufenden Vorgang abwarten.",
+        413 => "Die Datei ist zu gross.",
+        _ => "Die Datei kam nicht vollständig an.",
+    };
+    page(status, "Nicht angenommen",
+         &format!("<p>{reason} <a href=\"/system\">Zurück</a></p>"))
+}
+
 /// The sections of the start page and what is found there.
 const OVERVIEW: [(&str, &str, &str); 6] = [
     ("/network", "Netzwerk", "Name, Adresse, DNS"),
