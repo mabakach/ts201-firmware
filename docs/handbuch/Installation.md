@@ -1,6 +1,8 @@
 # Installation
 
-> **Eine Installation ins Flash ist noch nicht möglich.** Es fehlen eine am Gerät erprobte Flash-Sicherung, die Flash-Konfiguration und die Anleitung zur Wiederherstellung. Möglich ist heute der Start aus dem RAM, und auch der ist am Gerät noch nicht erprobt.
+Am 31.12.2026 wurde ein TS-201 (Board V200) so installiert; es startet seither selbständig aus dem Flash. Ein Gerät, eine Board-Revision: es gibt keine Garantie.
+
+Die Reihenfolge: [RAM-Start](#ram-start), [Flash sichern](#flash-sichern), [Ins Flash schreiben](#ins-flash-schreiben).
 
 ## Regeln, solange das Flash nicht gesichert ist
 
@@ -43,10 +45,9 @@ Vor jedem Schreiben ins Flash, aus dem laufenden RAM-System heraus, nur lesend:
 
 ## Ins Flash schreiben
 
-> Am Gerät noch nicht erprobt.
-
 1. Flash sichern (oben) und die Sicherung an zwei Orten ablegen.
 2. [Image fürs Flash bauen](Image-bauen.md#image-fürs-flash).
-3. Schreiben nach [Flash schreiben und zurück zu QNAP](../hardware/ts201-wiederherstellung.md).
+3. Schreiben nach [Flash schreiben und zurück zu QNAP](../hardware/ts201-wiederherstellung.md). Die Übertragungen dauern zusammen rund 25 Minuten.
+4. Nach dem Neustart im Browser `https://ts201.local` öffnen und sofort das Passwort vergeben.
 
 U-Boot und der Vendor-Bereich bleiben unverändert. In der U-Boot-Umgebung ändert sich nur `bootcmd`.

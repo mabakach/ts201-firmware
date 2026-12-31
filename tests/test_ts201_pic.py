@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""ts201-pic and the RAID event handler, against a pseudo terminal."""
+"""ts201-pic and the RAID event handler, against a stub devmem."""
 import os
 import subprocess
 import sys
 import tempfile
-import termios
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "board/ts201/system-overlay"
@@ -25,31 +24,44 @@ def run(script: Path, *arguments: str, **environment: str):
                           text=True, env=os.environ | environment, timeout=20)
 
 
-def sent(master: int) -> bytes:
-    try:
-        return os.read(master, 100)
-    except BlockingIOError:
-        return b""
+# The second UART of the MPC8245. ts201-pic writes its registers itself:
+# opening /dev/ttyS1 resets the TS-201.
+UART = 0xfc004600
+DEVMEM_STUB = """#!/bin/sh
+if [ $# -ge 3 ]; then echo "$1 $3" >> {log}; else echo 0x60; fi
+"""
+
+
+def pic(directory: str, command: str):
+    log = Path(directory) / "writes"
+    stub = Path(directory) / "devmem"
+    stub.write_text(DEVMEM_STUB.format(log=log))
+    stub.chmod(0o755)
+    log.write_text("")
+    result = run(PIC, command, TS201_DEVMEM=str(stub))
+    writes = [(int(a, 0) - UART, int(v, 0)) for a, v in
+              (line.split() for line in log.read_text().splitlines())]
+    return result, writes
 
 
 def main() -> int:
-    master, slave = os.openpty()
-    os.set_blocking(master, False)
-    device = os.ttyname(slave)
-    for command, byte in (("beep", b"P"), ("led-green", b"V"),
-                          ("led-red", b"W")):
-        result = run(PIC, command, TS201_PIC_DEVICE=device)
-        got = sent(master)
-        check(f"ts201-pic {command} sends {byte!r}",
-              result.returncode == 0 and got == byte, (got, result.stderr))
-    speed = termios.tcgetattr(slave)[4]
-    check("the port runs at 19200 baud", speed == termios.B19200, speed)
-
-    result = run(PIC, "off", TS201_PIC_DEVICE=device)
-    check("an unknown command is refused and sends nothing",
-          result.returncode == 2 and sent(master) == b"", result.stderr)
-    result = run(PIC, "beep", TS201_PIC_DEVICE="/nonexistent")
-    check("without the port it fails", result.returncode == 1, result.stderr)
+    # 19200 8N1 from the 133 MHz bus clock: divisor 434.
+    setup = [(3, 0x83), (0, 0xb2), (1, 0x01), (3, 0x03)]
+    with tempfile.TemporaryDirectory() as directory:
+        for command, byte in (("beep", "P"), ("led-green", "V"),
+                              ("led-red", "W")):
+            result, writes = pic(directory, command)
+            check(f"ts201-pic {command} sets 19200 baud and sends {byte}",
+                  result.returncode == 0 and writes == setup + [(0, ord(byte))],
+                  (writes, result.stderr))
+        result, writes = pic(directory, "off")
+        check("an unknown command is refused and sends nothing",
+              result.returncode == 2 and writes == [], result.stderr)
+    result = run(PIC, "beep", TS201_DEVMEM="/nonexistent")
+    check("without devmem it fails", result.returncode != 0, result.stderr)
+    code = [line for line in PIC.read_text().splitlines()
+            if not line.lstrip().startswith("#")]
+    check("the serial port is never opened", "/dev/tty" not in "\n".join(code))
 
     with tempfile.TemporaryDirectory() as directory:
         log = Path(directory) / "calls"

@@ -32,7 +32,7 @@ Exit-Code: 0 erledigt, 1 fehlgeschlagen, 2 ungültiger Aufruf, 3 Platte in Benut
 
 ## Netzwerk und Rückfalladresse
 
-> In QEMU geprüft, noch nicht am Gerät.
+> DHCP und mDNS sind am Gerät geprüft, die Rückfalladresse nur in QEMU.
 
 Vorgabe ist DHCP, der Hostname ist `ts201`. Bekommt das Gerät keine Adresse, fragt es weiter und gilt so lange:
 

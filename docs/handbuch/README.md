@@ -2,7 +2,7 @@
 
 Neue, inoffizielle Firmware für das NAS QNAP TS-201, gebaut mit Buildroot. Das Projekt steht in keiner Verbindung zu QNAP.
 
-> **Noch nie auf einem Gerät gelaufen.** Alles, was hier als geprüft gilt, ist in QEMU geprüft. QEMU bildet das TS-201 nicht nach.
+> **Seit dem 31.12.2026 auf einem Gerät (Board V200) installiert.** Dateifreigaben sind am Gerät noch ungeprüft. Wo „in QEMU geprüft“ steht, ist nur das gemeint; QEMU bildet das TS-201 nicht nach.
 
 ## Seiten
 
@@ -26,13 +26,17 @@ Neue, inoffizielle Firmware für das NAS QNAP TS-201, gebaut mit Buildroot. Das 
 | Überwachung der Platten, Speicherbedarf unter Last | in QEMU geprüft |
 | Weboberfläche (HTTPS): Netz, Benutzer, Freigaben, Platten, System | in QEMU geprüft |
 | DHCP mit Rückfalladresse, mDNS | in QEMU geprüft |
-| Kernel und Device Tree für das TS-201 | gebaut, am Gerät ungeprüft |
-| [Flash sichern](Installation.md#flash-sichern) | mit nachgestelltem Gerät geprüft, am Gerät ungeprüft |
-| Ins Flash schreiben | offen, noch keine Skripte |
+| Start aus dem Flash, Netz (DHCP), mDNS | am Gerät geprüft |
+| Weboberfläche: Ersteinrichtung, Passwort bleibt nach Neustart | am Gerät geprüft |
+| Status-LED, Neustart und Ausschalten über den Mikrocontroller | am Gerät geprüft |
+| [Flash sichern](Installation.md#flash-sichern) und [ins Flash schreiben](Installation.md#ins-flash-schreiben) | am Gerät geprüft |
+| Platten erkennen, SMART lesen, RAID 1 anlegen | am Gerät geprüft |
+| SSH mit hinterlegtem Schlüssel | am Gerät geprüft |
+| Zurück zu QNAP, Freigaben über SMB | am Gerät ungeprüft | am Gerät ungeprüft |
 
 ## Gerät
 
-| Teil | Wert (aus Fremdquellen, am Gerät zu prüfen) |
+| Teil | Wert (Board V200) |
 |---|---|
 | CPU | Freescale MPC8241/8245, 32-Bit PowerPC 603e, 266 MHz |
 | RAM | 128 MB |

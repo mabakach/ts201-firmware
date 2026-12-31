@@ -41,17 +41,35 @@ Adressen vor dem Eingeben zweimal prüfen. Ein `erase` auf die falschen Sektoren
 
 ## Unser System installieren
 
-Reihenfolge: System, dann Config löschen, dann Kernel.
+So am 31.12.2026 am Gerät durchgeführt. Die Platten sind ausgebaut, weil das serielle Kabel steckt.
 
-    erase fff60000 ffffffff
+1. `rootfs.squashfs` nach dem Ablauf oben in den Bereich System schreiben.
+2. Den Bereich Config löschen (5 Sektoren):
 
-Danach muss `bootcmd` geändert werden, weil es sonst ein Ramdisk ab `ff200000` lädt:
+       protect off fff60000 ffffffff
+       erase fff60000 ffffffff
 
-    setenv bootcmd bootm ff000000
-    saveenv
-    reset
+3. Den Kernel **nur ins RAM** laden und testen. Das Flash-Kernel bleibt dabei noch das von QNAP:
+
+       loadb 2000000
+       (Übertragung von cuImage.ts201-nas, Prüfsumme vergleichen)
+       bootm 2000000
+
+   Erwartet: Login-Prompt `ts201 login:` und die Weboberfläche im Netz. Die Status-LED wird grün.
+
+4. Neu starten, Autoboot abbrechen, den Kernel erneut ins RAM laden (der Neustart hat ihn überschrieben) und nach dem Ablauf oben in den Bereich Kernel schreiben.
+5. `bootcmd` ändern, weil U-Boot sonst ein Ramdisk ab `ff200000` lädt:
+
+       setenv bootcmd bootm ff000000
+       printenv bootcmd
+       saveenv
+       reset
+
+Zwischen Schritt 1 und 5 startet das Gerät nicht selbständig: Der QNAP-Kernel findet seine Ramdisk nicht (`Bad Magic Number`) und startet immer wieder neu. Das schadet nicht; Enter gedrückt halten führt zu U-Boot.
 
 ## Zurück zu QNAP
+
+Am Gerät noch nicht erprobt.
 
 Kernel (`mtd0.bin`), System (`mtd1.bin`) und Config (`mtd5.bin`) wie oben aus der Sicherung schreiben, dann:
 

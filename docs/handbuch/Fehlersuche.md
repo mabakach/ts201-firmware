@@ -12,13 +12,15 @@
 
 Der freie Platz auf dem Mac wächst nicht, wenn man Volumes löscht: die Datei der Podman-VM schrumpft nicht.
 
-## Gerät (noch ohne Erfahrungswerte)
+## Gerät
 
 | Symptom | Vorgehen |
 |---|---|
 | Keine Ausgabe auf der Konsole | TX/RX tauschen, 3,3 V, 115200 8N1 prüfen |
 | Übertragung bricht ab | `loadb` erneut |
 | Kernel startet nicht oder hängt | Aus und ein; die QNAP-Firmware startet wieder, solange nichts ins Flash geschrieben wurde |
+| Neustart in Schleife mit `Bad Magic Number` | System ist schon ersetzt, `bootcmd` oder Kernel noch nicht; [Installation](Installation.md#ins-flash-schreiben) zu Ende führen |
+| Gerät startet ohne Meldung neu, wenn etwas `/dev/ttyS1` öffnet | nicht öffnen, siehe [Treiber](../hardware/ts201-treiber.md#mikrocontroller) |
 
 ## System
 

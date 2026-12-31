@@ -1,18 +1,29 @@
 #!/bin/sh
 # Talk to the microcontroller of the TS-201 (buzzer, status LED).
 #   ts201-pic beep|led-green|led-red
-# It listens at 19200 baud; a byte at another speed may act as another command,
-# so the port is set up first and kept open.
-device=${TS201_PIC_DEVICE:-/dev/ttyS1}
+# It hangs on the second UART of the MPC8245. Never open /dev/ttyS1: that
+# resets the whole device (31.12.2026, cause unknown). So the registers are
+# written directly, as the kernel does it for reboot and power off.
+devmem=${TS201_DEVMEM:-devmem}
 
 case "$1" in
-    beep) byte=P ;;
-    led-green) byte=V ;;
-    led-red) byte=W ;;
+    beep) byte=0x50 ;;      # P
+    led-green) byte=0x56 ;; # V
+    led-red) byte=0x57 ;;   # W
     *) echo "usage: ts201-pic beep|led-green|led-red" >&2; exit 2 ;;
 esac
 
-[ -c "$device" ] || { echo "ts201-pic: no $device" >&2; exit 1; }
-exec 3<> "$device" || exit 1
-stty raw -echo 19200 <&3 || exit 1
-printf %s "$byte" >&3
+# register offset from 0xfc004600, value
+put() {
+    "$devmem" $((0xfc004600 + $1)) 8 "$2"
+}
+
+# 19200 8N1: divisor 434 (0x01b2) of the 133 MHz bus clock.
+put 3 0x83 && put 0 0xb2 && put 1 0x01 && put 3 0x03 || exit 1
+
+# Wait until the transmitter is free (line status, bit 5).
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    status=$("$devmem" $((0xfc004605)) 8) || exit 1
+    [ $((status & 0x20)) -ne 0 ] && break
+done
+put 0 "$byte"

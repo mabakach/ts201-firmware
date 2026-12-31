@@ -1,6 +1,6 @@
 # TS-201: Treiber am Gerät
 
-Stand 30.12.2026, geprüft mit dem RAM-System (Linux 6.18.71).
+Stand 31.12.2026, geprüft mit dem RAM-System und dem System im Flash (Linux 6.18.71).
 
 ## Gerätenamen
 
@@ -16,13 +16,15 @@ Stand 30.12.2026, geprüft mit dem RAM-System (Linux 6.18.71).
 
 Er hängt am zweiten UART des MPC8245. U-Boot lässt diesen ausgeschaltet; ohne das Bit im DUART-Register (`0xfc004511`) kommt kein Zeichen an, und `reboot` und `poweroff` wirken nicht. Der Board-Code schaltet ihn beim Start ein.
 
-**Vor dem ersten Zeichen immer 19200 Baud einstellen und die Schnittstelle dabei offen halten:**
+**`/dev/ttyS1` nie öffnen.** Am 31.12.2026 startete das Gerät schon beim Öffnen der Schnittstelle neu, ohne Meldung, auch mit sofort folgendem `stty 19200 raw -echo`. Die Ursache ist unbekannt. Deshalb werden die Register des UART direkt geschrieben, wie es der Kernel bei Neustart und Ausschalten tut (19200 8N1, Teiler 434, Basis `0xfc004600`):
 
-    exec 3<>/dev/ttyS1
-    stty raw -echo 19200 <&3
-    printf P >&3
+    devmem 0xfc004603 8 0x83
+    devmem 0xfc004600 8 0xb2
+    devmem 0xfc004601 8 0x01
+    devmem 0xfc004603 8 0x03
+    devmem 0xfc004600 8 0x50
 
-Nach dem Start steht die Schnittstelle auf 9600 Baud. Am 30.12.2026 wurde das Gerät neu gestartet, kurz nachdem ein Zeichen ohne diese Einstellung gesendet worden war. Vermutlich hat der Mikrocontroller es als Reset-Befehl gelesen; bewiesen ist das nicht.
+Meldungen des Mikrocontrollers (Tasten) lassen sich damit noch nicht sicher empfangen.
 
 ### Befehle
 
@@ -32,7 +34,7 @@ Nach dem Start steht die Schnittstelle auf 9600 Baud. Am 30.12.2026 wurde das Ge
 | `V` | Status-LED grün | geprüft |
 | `W` | Status-LED rot | aus NetBSD, ungeprüft |
 | `f` | Neustart | `reboot` geprüft |
-| `A` | Ausschalten | aus NetBSD, ungeprüft |
+| `A` | Ausschalten | `poweroff` geprüft |
 
 ### Meldungen
 
@@ -54,16 +56,17 @@ Quelle: NetBSD `sys/arch/sandpoint` (`satmgr.c`, `altboot/brdsetup.c`).
 | Temperatur | kein Sensor am I2C-Bus gefunden |
 | `reboot` | landet in U-Boot |
 | Tasten | alle drei melden sich |
+| SATA | zwei Platten mit je 750 GB erkannt, SMART lesbar, fremde Daten bleiben unberührt |
+| RAID 1 | angelegt über die Weboberfläche; der erste Abgleich läuft mit rund 30 MB/s (750 GB: etwa 7 Stunden) |
 
 ## Offen
 
-- `poweroff`
 - Uhrzeit nach einem Stromausfall
-- SATA mit zwei leeren Platten
+- Volumes beschreiben und über SMB nutzen
 - Lüfter: ob der Mikrocontroller ihn selbst regelt, Befehle
 
 ## Hilfsprogramm
 
-`ts201-pic beep|led-green|led-red` ist im System für das Flash enthalten. Beim Start wird die Status-LED grün; meldet `mdadm` ein beschädigtes RAID, wird sie rot, nach abgeschlossener Wiederherstellung wieder grün. `led-red` und das Verhalten beim RAID-Fehler sind am Gerät noch ungeprüft.
+`ts201-pic beep|led-green|led-red` ist im System für das Flash enthalten und arbeitet mit `devmem`. Beim Start wird die Status-LED grün; meldet `mdadm` ein beschädigtes RAID, wird sie rot, nach abgeschlossener Wiederherstellung wieder grün. `led-red` und das Verhalten beim RAID-Fehler sind am Gerät noch ungeprüft.
 
-SATA wird erst mit dem System im Flash geprüft: Solange das serielle Kabel steckt, lassen sich keine Platten einbauen.
+Solange das serielle Kabel steckt, lassen sich keine Platten einbauen.
