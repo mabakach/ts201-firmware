@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 python3 tests/test_check_defconfig.py
 sh tests/test_backup_flash.sh
 python3 tests/test_ts201_pic.py
+python3 tests/test_mkupdate.py
 ./build.sh run sh /src/scripts/check-config.sh kernel
 ./build.sh run python3 /src/tests/cpu_603e.py
 ./build.sh run python3 /src/tests/test_image_size.py
