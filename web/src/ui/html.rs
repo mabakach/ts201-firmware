@@ -115,3 +115,9 @@ pub fn message(text: &str) -> String {
     }
     format!("<p role=\"alert\"><strong>{}</strong></p>\n", escape(text))
 }
+
+/// form with a file: the fields arrive in their order, the file last.
+pub fn upload_form(action: &str, csrf: &str, fields: &str) -> String {
+    form(action, csrf, fields)
+        .replacen("method=\"post\"", "method=\"post\" enctype=\"multipart/form-data\"", 1)
+}

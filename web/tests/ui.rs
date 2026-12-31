@@ -1,5 +1,6 @@
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -19,6 +20,10 @@ struct Fake(
     Arc<Mutex<()>>,
     /// Set by a test: vol1 now lives on other disks.
     Arc<AtomicBool>,
+    /// Set by a test: an update cannot be started.
+    Arc<AtomicBool>,
+    /// Set by a test: the started update gave up with this.
+    Arc<Mutex<Option<String>>>,
 );
 
 impl System for Fake {
@@ -82,6 +87,18 @@ impl System for Fake {
         Ok(())
     }
 
+    fn install(&self, package: &Path) -> Result<(), String> {
+        self.0.lock().unwrap().push(format!("install {}", package.file_name().unwrap().to_string_lossy()));
+        match self.4.load(Ordering::Relaxed) {
+            true => Err("Das System läuft nicht aus dem Flash.".into()),
+            false => Ok(()),
+        }
+    }
+
+    fn install_failure(&self) -> Option<String> {
+        self.5.lock().unwrap().take()
+    }
+
     fn set_password(&self, user: &str, password: &str) -> Result<(), String> {
         self.0.lock().unwrap().push(format!("password {user} {password}"));
         Ok(())
@@ -96,6 +113,8 @@ struct Browser {
     cookie: Option<String>,
     csrf: String,
     now: Instant,
+    /// The file the next request brings.
+    upload: Option<PathBuf>,
 }
 
 impl Browser {
@@ -107,11 +126,11 @@ impl Browser {
         fs::write(&file, config).unwrap();
         let calls = Fake::default();
         let state = State::new(file, root.clone(), Box::new(calls.clone()));
-        Browser { state, calls, root, cookie: None, csrf: String::new(), now: Instant::now() }
+        Browser { state, calls, root, cookie: None, csrf: String::new(), now: Instant::now(), upload: None }
     }
 
     fn send(&mut self, method: &str, path: &str, form: Vec<(String, String)>) -> Response {
-        let request = Request { method: method.into(), path: path.into(), cookie: self.cookie.clone(), form, upload: None };
+        let request = Request { method: method.into(), path: path.into(), cookie: self.cookie.clone(), form, upload: self.upload.take() };
         let response = handle_at(&mut self.state, &request, self.now);
         for (name, value) in &response.headers {
             if *name == "Set-Cookie" {
@@ -816,4 +835,194 @@ fn the_info_page_shows_the_image() {
     }
     assert!(!body.contains("linux-headers") && !body.contains("initscripts"), "{body}");
     assert!(body.find("Linux-Kernel") < body.find("zz&lt;lib&gt;"));
+}
+
+/// A package as the build makes it, where an upload would put it.
+fn package(browser: &Browser, version: &str) -> PathBuf {
+    let directory = browser.root.join("tmp");
+    fs::create_dir_all(&directory).unwrap();
+    let part = |name: &str, data: &[u8]| {
+        let path = directory.join(name);
+        fs::write(&path, data).unwrap();
+        path
+    };
+    let kernel = part("kernel", b"\x27\x05\x19\x56kernel");
+    let system = part("system", b"hsqssystem");
+    let release = part("release", format!("version\t{version}\nbuilt\t2026-12-31 12:00 UTC\n").as_bytes());
+    let output = directory.join("ts201-update.pkg");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../board/ts201/mkupdate.py");
+    let done = Command::new("python3").arg(script)
+        .args([&kernel, &system, &release, &output]).status().unwrap();
+    assert!(done.success());
+    output
+}
+
+/// Logged in, with a release file and a checked package on the page.
+fn updating(name: &str) -> (Browser, PathBuf) {
+    let mut browser = Browser::logged_in(name, "hostname = box\n");
+    fs::create_dir_all(browser.root.join("usr/share/ts201")).unwrap();
+    fs::write(browser.root.join("usr/share/ts201/release"),
+              "version\t0.1.0\nbuilt\t2026-01-01 00:00 UTC\n").unwrap();
+    let path = package(&browser, "0.2.0 <neu>");
+    browser.upload = Some(path.clone());
+    browser.get("/system");
+    (browser, path)
+}
+
+fn check_page(browser: &mut Browser, path: &Path) -> Response {
+    browser.upload = Some(path.to_path_buf());
+    browser.post("/update", &[])
+}
+
+const SHOWN: [(&str, &str); 2] = [("version", "0.2.0 <neu>"), ("built", "2026-12-31 12:00 UTC")];
+
+fn installs(browser: &Browser) -> usize {
+    browser.calls.0.lock().unwrap().iter().filter(|c| c.starts_with("install")).count()
+}
+
+#[test]
+fn system_bietet_update_an() {
+    let (mut browser, _) = updating("offer");
+    browser.upload = None;
+    let body = browser.get("/system").body;
+    for part in ["action=\"/update\"", "enctype=\"multipart/form-data\"", "type=\"file\"", "0.1.0"] {
+        assert!(body.contains(part), "{part} in {body}");
+    }
+    // The file comes after the token.
+    let form = body.split("action=\"/update\"").nth(1).unwrap();
+    assert!(form.find("name=\"csrf\"").unwrap() < form.find("type=\"file\"").unwrap());
+}
+
+#[test]
+fn gutes_paket_zeigt_versionen() {
+    let (mut browser, path) = updating("versions");
+    let body = check_page(&mut browser, &path).body;
+    for part in ["0.1.0", "2026-01-01 00:00 UTC", "0.2.0 &lt;neu&gt;", "2026-12-31 12:00 UTC",
+                 "Nicht ausschalten.", "serielle Kabel", "/update/install", "/update/discard"] {
+        assert!(body.contains(part), "{part} in {body}");
+    }
+    assert!(path.exists());
+    assert_eq!(installs(&browser), 0);
+}
+
+#[test]
+fn schlechtes_paket_meldet_und_wird_geloescht() {
+    let (mut browser, path) = updating("bad");
+    fs::write(&path, "nichts").unwrap();
+    let body = check_page(&mut browser, &path).body;
+    assert!(body.contains("kein Update-Paket"), "{body}");
+    assert!(!path.exists());
+    browser.upload = None;
+    assert!(browser.post("/update", &[]).body.contains("Keine Datei"));
+}
+
+#[test]
+fn installieren_startet_einmal() {
+    let (mut browser, path) = updating("once");
+    check_page(&mut browser, &path);
+    let body = browser.post("/update/install", &SHOWN).body;
+    assert!(body.contains("wird aktualisiert"), "{body}");
+    let again = browser.post("/update/install", &SHOWN);
+    assert_eq!(again.status, 409);
+    assert_eq!(installs(&browser), 1);
+}
+
+#[test]
+fn installiert_nur_was_gezeigt_wurde() {
+    let (mut browser, path) = updating("swapped");
+    check_page(&mut browser, &path);
+    package(&browser, "0.3.0");
+    let body = browser.post("/update/install", &SHOWN).body;
+    assert!(body.contains("0.3.0"), "{body}");
+    assert_eq!(installs(&browser), 0);
+}
+
+#[test]
+fn installieren_bei_laufender_plattenaktion_abgelehnt() {
+    let (mut browser, path) = updating("busy-disks");
+    let disks = browser.calls.1.clone();
+    let token = once(&browser.post("/storage/destroy", &[("volume", "1")]));
+    let running = disks.lock().unwrap();
+    browser.confirm("/storage/destroy", &token, "LÖSCHEN");
+    let body = browser.post("/update/install", &SHOWN).body;
+    assert!(body.contains("auf den Platten"), "{body}");
+    assert_eq!(installs(&browser), 0);
+    let request = upload_request(&browser);
+    assert_eq!(ts201_web::ui::accept_upload(&mut browser.state, &request), Err(409));
+    drop(running);
+    browser.state.wait();
+    assert!(path.exists());
+}
+
+fn upload_request(browser: &Browser) -> Request {
+    Request {
+        method: "POST".into(), path: "/update".into(), cookie: browser.cookie.clone(),
+        form: vec![("csrf".into(), browser.csrf.clone())], upload: None,
+    }
+}
+
+#[test]
+fn installieren_bei_offener_netzaenderung_abgelehnt() {
+    let (mut browser, _) = updating("pending");
+    fs::write(browser.root.join("config/ts201.conf.previous"), "hostname = box\n").unwrap();
+    let body = browser.post("/update/install", &SHOWN).body;
+    assert!(body.contains("Netzwerk"), "{body}");
+    assert_eq!(installs(&browser), 0);
+}
+
+#[test]
+fn fehler_beim_start_laesst_alles_bedienbar() {
+    let (mut browser, _) = updating("no-start");
+    browser.calls.4.store(true, Ordering::Relaxed);
+    let body = browser.post("/update/install", &SHOWN).body;
+    assert!(body.contains("nicht aus dem Flash"), "{body}");
+    assert_eq!(location(&browser.post("/logout", &[])), (303, "/login"));
+}
+
+#[test]
+fn abgebrochene_installation_wird_gemeldet() {
+    let (mut browser, _) = updating("gave-up");
+    browser.post("/update/install", &SHOWN);
+    browser.state.tick(browser.now);
+    assert_eq!(browser.post("/system/power", &[("action", "reboot")]).status, 409);
+    *browser.calls.5.lock().unwrap() = Some("Das System ist beschädigt".into());
+    browser.state.tick(browser.now);
+    let body = browser.get("/system").body;
+    assert!(body.contains("Das System ist beschädigt"), "{body}");
+    assert_eq!(browser.post("/system/power", &[("action", "reboot")]).status, 200);
+}
+
+#[test]
+fn waehrend_installation_keine_aenderung() {
+    let (mut browser, path) = updating("frozen");
+    browser.post("/update/install", &SHOWN);
+    for target in ["/system/power", "/storage/create", "/network", "/update", "/update/discard",
+                   "/system/password"] {
+        let response = browser.post(target, &[("action", "reboot"), ("sure", "yes")]);
+        assert_eq!(response.status, 409, "{target}");
+    }
+    let request = upload_request(&browser);
+    assert_eq!(ts201_web::ui::accept_upload(&mut browser.state, &request), Err(409));
+    assert!(path.exists());
+    assert!(!browser.calls.0.lock().unwrap().iter().any(|c| c.starts_with("power")));
+}
+
+#[test]
+fn verwerfen_loescht() {
+    let (mut browser, path) = updating("discard");
+    check_page(&mut browser, &path);
+    assert_eq!(location(&browser.post("/update/discard", &[])), (303, "/system"));
+    assert!(!path.exists());
+}
+
+#[test]
+fn ohne_sitzung_weiterleitung() {
+    let (mut browser, path) = updating("anonymous");
+    browser.post("/logout", &[]);
+    browser.get("/login");
+    assert_eq!(location(&check_page(&mut browser, &path)), (303, "/login"));
+    assert_eq!(location(&browser.post("/update/install", &SHOWN)), (303, "/login"));
+    assert_eq!(installs(&browser), 0);
+    let request = upload_request(&browser);
+    assert_eq!(ts201_web::ui::accept_upload(&mut browser.state, &request), Err(403));
 }

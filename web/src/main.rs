@@ -1,6 +1,7 @@
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, Stdio};
+use std::sync::{Mutex, PoisonError};
 
 use ts201_web::apply;
 use ts201_web::storage::{self, Error, Health, Mode, Smart};
@@ -179,7 +180,11 @@ fn passwd_command(args: &[String]) -> Result<(), Error> {
 const SOCKET: &str = "/run/ts201/web.sock";
 
 /// The device the web interface runs on.
-struct Device;
+#[derive(Default)]
+struct Device {
+    /// The running update.
+    update: Mutex<Option<Child>>,
+}
 impl ui::System for Device {
     fn now(&self) -> String {
         let out = Command::new("date").args(["-u", "+%Y-%m-%d %H:%M"]).output();
@@ -238,6 +243,30 @@ impl ui::System for Device {
         }
     }
 
+    fn install(&self, package: &Path) -> Result<(), String> {
+        let text = |path: &str| std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"));
+        update::install::ready(&text("/proc/mtd")?, &text("/proc/cmdline")?)?;
+        // It detaches itself and stops this process before it writes.
+        let child = Command::new("/proc/self/exe")
+            .arg("flash")
+            .arg(package)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Die Aktualisierung liess sich nicht starten: {e}"))?;
+        *self.update.lock().unwrap_or_else(PoisonError::into_inner) = Some(child);
+        Ok(())
+    }
+
+    fn install_failure(&self) -> Option<String> {
+        let mut update = self.update.lock().unwrap_or_else(PoisonError::into_inner);
+        // Still running, or nothing was started.
+        update.as_mut()?.try_wait().ok()??;
+        let out = update.take()?.wait_with_output().ok()?;
+        Some(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+
     fn set_password(&self, user: &str, password: &str) -> Result<(), String> {
         apply::set_smb_password(PASSWORDS, user, password)
     }
@@ -267,7 +296,7 @@ impl ui::System for Device {
 }
 
 fn serve_command() -> Result<(), Error> {
-    let state = ui::State::new(CONFIG.into(), "/".into(), Box::new(Device));
+    let state = ui::State::new(CONFIG.into(), "/".into(), Box::<Device>::default());
     serve::serve(Path::new(SOCKET), state).map_err(failed)
 }
 

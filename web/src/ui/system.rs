@@ -6,7 +6,7 @@ use crate::apply;
 use crate::config::valid_key;
 use crate::http::{Request, Response};
 
-use super::{auth, html, page, shares, State};
+use super::{auth, html, page, shares, update, State};
 
 pub fn show(state: &State, csrf: &str, notice: &str) -> Response {
     let mut body = notice.to_string();
@@ -37,7 +37,9 @@ pub fn show(state: &State, csrf: &str, notice: &str) -> Response {
          <label>Neues <input type=\"password\" name=\"password\" autocomplete=\"new-password\"></label>\n\
          <label>Wiederholen <input type=\"password\" name=\"repeat\" autocomplete=\"new-password\"></label>\n\
          <button>Ändern</button>"));
-    body.push_str("</div><h2>Gerät</h2>\n<div class=\"panel\">");
+    body.push_str("</div>");
+    body.push_str(&update::section(state, csrf));
+    body.push_str("<h2>Gerät</h2>\n<div class=\"panel\">");
     for (action, label, class) in [("reboot", "Neu starten", "quiet"), ("poweroff", "Herunterfahren", "danger")] {
         body.push_str(&html::form("/system/power", csrf, &format!(
             "<input type=\"hidden\" name=\"action\" value=\"{action}\"><button class=\"{class}\">{label}</button>")));

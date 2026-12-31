@@ -16,6 +16,7 @@ mod network;
 mod shares;
 mod storage;
 mod system;
+mod update;
 
 pub use storage::Action;
 
@@ -41,6 +42,11 @@ pub trait System: Send + Sync {
     fn set_time(&self, time: &str) -> Result<(), String>;
     /// Restart or power off, a moment after the answer has left.
     fn power(&self, reboot: bool) -> Result<(), String>;
+    /// Start writing the package into the flash; the device restarts when it
+    /// is done.
+    fn install(&self, package: &std::path::Path) -> Result<(), String>;
+    /// Why the started update gave up, once; None while it runs.
+    fn install_failure(&self) -> Option<String>;
 }
 
 pub struct State {
@@ -52,6 +58,9 @@ pub struct State {
     probe_limit: Duration,
     /// When an unconfirmed network change is taken back.
     revert_at: Option<Instant>,
+    /// The flash is being written; nothing may change any more.
+    installing: bool,
+    update_error: Option<String>,
 }
 
 impl State {
@@ -59,7 +68,7 @@ impl State {
         let mut state =
             State { config, root, system: system.into(), jobs: Default::default(),
                     sessions: auth::Sessions::new(), probe_limit: PROBE_LIMIT,
-                    revert_at: None };
+                    revert_at: None, installing: false, update_error: None };
         if network::pending(&state) {
             state.revert_at = Some(Instant::now() + network::CONFIRM);
         }
@@ -78,11 +87,21 @@ impl State {
 
     /// What has to happen when its time comes; called every second.
     pub fn tick(&mut self, now: Instant) {
+        if self.installing {
+            if let Some(error) = self.system.install_failure() {
+                self.installing = false;
+                self.update_error = Some(error);
+            }
+            return;
+        }
         network::tick(self, now);
     }
 
     /// A volume may be coming or going; its end applies the configuration.
     fn idle(&mut self) -> Result<(), String> {
+        if self.installing {
+            return Err("Das Gerät wird gerade aktualisiert.".into());
+        }
         if self.jobs.busy() {
             return Err("Zuerst den laufenden Vorgang auf den Platten abwarten.".into());
         }
@@ -127,7 +146,7 @@ pub fn accept_upload(state: &mut State, request: &Request) -> Result<PathBuf, u1
         _ => return Err(403),
     }
     state.idle().map_err(|_| 409u16)?;
-    Ok(state.root.join("tmp/ts201-update.pkg"))
+    Ok(update::package_path(state))
 }
 
 /// The answer to an upload that was not taken.
@@ -211,6 +230,11 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
     if request.path == "/theme" && request.method == "POST" {
         return theme(request);
     }
+    if state.installing && request.method == "POST" {
+        let mut response = update::running();
+        response.status = 409;
+        return response;
+    }
     let get_or_post = matches!(request.method.as_str(), "GET" | "POST");
     if request.path == "/setup" && get_or_post {
         return auth::setup(state, request, now);
@@ -235,7 +259,11 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
         ("POST", "/users/add" | "/users/password" | "/users/delete") => {
             shares::submit_user(state, request, &csrf)
         }
+        ("GET", "/system") if state.installing => update::running(),
         ("GET", "/system") => system::show(state, &csrf, ""),
+        ("POST", "/update") => update::upload(state, request, &csrf),
+        ("POST", "/update/install") => update::install(state, request, &csrf),
+        ("POST", "/update/discard") => update::discard(state),
         ("POST", "/system/ssh" | "/system/time" | "/system/clock" | "/system/password" | "/system/power") => {
             system::submit(state, request, &csrf, now)
         }
