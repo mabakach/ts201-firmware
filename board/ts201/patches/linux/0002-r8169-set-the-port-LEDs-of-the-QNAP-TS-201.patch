@@ -1,0 +1,52 @@
+r8169: set the port LEDs of the QNAP TS-201
+
+The LEDs at the network port do not show link and traffic with the mode the
+RTL8110SC starts in (Config1 LEDS1:0 = 11). The vendor driver (r1000.ko)
+writes 0x40 to Config1, which selects mode 01: orange for the link, green
+blinking on traffic. Change only the LED bits, and only on this board.
+
+--- a/drivers/net/ethernet/realtek/r8169_main.c	2027-01-01 10:46:48
++++ b/drivers/net/ethernet/realtek/r8169_main.c	2027-01-01 10:46:48
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/pci.h>
+ #include <linux/netdevice.h>
+ #include <linux/etherdevice.h>
+@@ -789,7 +790,26 @@
+ {
+ 	RTL_W8(tp, Cfg9346, Cfg9346_Unlock);
+ }
++
++/*
++ * The QNAP TS-201 wires the port LEDs for LED mode 1 of the RTL8110SC. The
++ * chip comes up in mode 3, where they show nothing useful. QNAP's own driver
++ * sets the mode the same way.
++ */
++static void rtl_ts201_set_leds(struct rtl8169_private *tp)
++{
++	u8 cfg1;
+ 
++	if (tp->mac_version != RTL_GIGA_MAC_VER_05 ||
++	    !of_machine_is_compatible("qnap,ts201"))
++		return;
++
++	rtl_unlock_config_regs(tp);
++	cfg1 = RTL_R8(tp, Config1) & ~(LEDS1 | LEDS0);
++	RTL_W8(tp, Config1, cfg1 | LEDS0);
++	rtl_lock_config_regs(tp);
++}
++
+ static void rtl_pci_commit(struct rtl8169_private *tp)
+ {
+ 	/* Read an arbitrary register to commit a preceding PCI write */
+@@ -5498,6 +5518,7 @@
+ 	disable_work(&tp->wk.work);
+ 
+ 	rtl_init_mac_address(tp);
++	rtl_ts201_set_leds(tp);
+ 
+ 	dev->ethtool_ops = &rtl8169_ethtool_ops;
+ 

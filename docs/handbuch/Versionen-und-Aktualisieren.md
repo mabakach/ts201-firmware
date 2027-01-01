@@ -1,6 +1,6 @@
 # Versionen und Aktualisieren
 
-Stand 2027-01-01, Firmware 0.2.0.
+Stand 2027-01-01, Firmware 0.2.1.
 
 Die Weboberfläche zeigt unter „Info“, was im laufenden Image steckt. Die Liste erzeugt der Bau selbst. Die Version des Images steht in der Datei `VERSION`, ergänzt um den Git-Commit (`-geändert` bei nicht committeten Änderungen).
 

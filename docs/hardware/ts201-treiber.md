@@ -12,6 +12,10 @@ Stand 01.01.2027, geprüft mit dem RAM-System und dem System im Flash (Linux 6.1
 | Mikrocontroller (PIC) | `/dev/ttyS1`, 19200 Baud, 8N1 |
 | Flash | `/dev/mtd0` bis `mtd5` |
 
+## LEDs am Netzwerkanschluss
+
+Orange leuchtet bei Link, Grün blinkt bei Datenverkehr. Dafür braucht der RTL8110SC den LED-Modus 01 (`Config1`, Bits 7:6). Nach dem Einschalten steht er auf 11, dann zeigen die LEDs nichts Brauchbares. QNAPs Treiber `r1000.ko` schreibt `0x40` nach `Config1`; hier setzt `0002-r8169-set-the-port-LEDs-of-the-QNAP-TS-201.patch` nur die beiden LED-Bits, nur auf diesem Board.
+
 ## Mikrocontroller
 
 Er hängt am zweiten UART des MPC8245. U-Boot lässt diesen ausgeschaltet; ohne das Bit im DUART-Register (`0xfc004511`) kommt kein Zeichen an, und `reboot` und `poweroff` wirken nicht. Der Board-Code schaltet ihn beim Start ein.
