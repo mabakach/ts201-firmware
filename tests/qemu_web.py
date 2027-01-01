@@ -69,10 +69,18 @@ class Browser:
                 break
             time.sleep(int(headers["Refresh"]))
             status, headers, body = fetch(f"https://127.0.0.1:{HTTPS}{path}", data, sent)
-        # A change that takes long is followed until it is applied.
+        # A change that takes long is followed until it is applied, and from
+        # there back to the page it was made on.
+        followed = False
         while fields is not None and "url=/applying" in headers.get("Refresh", ""):
+            followed = True
             time.sleep(2)
             status, headers, body = fetch(f"https://127.0.0.1:{HTTPS}/applying", None, sent)
+        back = re.search(r'<p>Gespeichert\.</p>[\s\S]*?<a href="([^"]*)"', body)
+        if followed and back:
+            saved = body
+            status, headers, page = fetch(f"https://127.0.0.1:{HTTPS}{back.group(1)}", None, sent)
+            body = saved + page
         if "Set-Cookie" in headers:
             self.cookie = headers["Set-Cookie"].split(";")[0]
         token = re.search(r'name="csrf" value="([^"]*)"', body)

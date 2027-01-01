@@ -2,16 +2,23 @@
 //! the device: the page waits only briefly, then says so and looks again.
 
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::i18n::{t, Msg};
 
 /// The warnings, or what went wrong.
 pub type Outcome = Result<Vec<Msg>, Msg>;
 
-#[derive(Default)]
+/// A restart of a service that has not returned by now never will.
+const LIMIT: Duration = Duration::from_secs(180);
+
 pub struct Applying {
-    running: Option<Receiver<Outcome>>,
+    running: Option<(Receiver<Outcome>, Instant)>,
+    limit: Duration,
+    /// What went wrong the last time, for the start page.
+    pub failure: Option<Msg>,
+    /// The last one took longer than a page waits.
+    pub late: bool,
     /// Of the last one that took longer than a page waits.
     outcome: Option<Outcome>,
     /// The page the change was made on.
@@ -20,17 +27,34 @@ pub struct Applying {
     pub started: u32,
 }
 
+impl Default for Applying {
+    fn default() -> Applying {
+        Applying { running: None, limit: LIMIT, failure: None, late: false, outcome: None, back: "", started: 0 }
+    }
+}
+
 impl Applying {
+    pub fn set_limit(&mut self, limit: Duration) {
+        self.limit = limit;
+    }
+
     pub fn busy(&mut self) -> bool {
-        if let Some(running) = &self.running {
-            match running.try_recv() {
-                Ok(outcome) => self.outcome = Some(outcome),
-                Err(TryRecvError::Disconnected) => self.outcome = Some(Err(Msg::raw("aborted"))),
-                Err(TryRecvError::Empty) => return true,
-            }
+        if let Some((running, since)) = &self.running {
+            let outcome = match running.try_recv() {
+                Ok(outcome) => outcome,
+                Err(TryRecvError::Empty) if since.elapsed() < self.limit => return true,
+                // Given up: a restart of the device has to stay possible.
+                Err(_) => Err(Msg::new("k.apply.hung", &[])),
+            };
+            self.finish(outcome);
             self.running = None;
         }
         false
+    }
+
+    fn finish(&mut self, outcome: Outcome) {
+        self.failure = outcome.as_ref().err().cloned();
+        self.outcome = Some(outcome);
     }
 
     /// Run `work`, and give its outcome if it comes within `wait`.
@@ -46,9 +70,14 @@ impl Applying {
         self.started += 1;
         self.outcome = None;
         match receiver.recv_timeout(wait) {
-            Ok(outcome) => Some(outcome),
+            Ok(outcome) => {
+                self.late = false;
+                self.failure = outcome.as_ref().err().cloned();
+                Some(outcome)
+            }
             Err(_) => {
-                self.running = Some(receiver);
+                self.late = true;
+                self.running = Some((receiver, Instant::now()));
                 None
             }
         }

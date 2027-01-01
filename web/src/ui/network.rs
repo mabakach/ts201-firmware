@@ -26,6 +26,9 @@ pub fn pending(state: &State) -> bool {
     previous(state).exists()
 }
 
+/// How long the switch of the network takes after apply ended.
+const SWITCH: Duration = Duration::from_secs(15);
+
 /// The banner with the button that keeps a change.
 pub fn notice(state: &State, csrf: &str) -> String {
     if !pending(state) {
@@ -130,8 +133,11 @@ fn save(state: &mut State, request: &Request, now: Instant) -> Result<bool, Msg>
     }
     let system = state.system.clone();
     let work = move || system.apply().map_err(Msg::join);
-    if let Some(outcome) = state.applying.start(state.probe_limit, work) {
-        outcome?;
+    match state.applying.start(state.probe_limit, work) {
+        Some(outcome) => {
+            outcome?;
+        }
+        None => state.switching = pending(state),
     }
     Ok(address_changes)
 }
@@ -170,7 +176,14 @@ pub fn confirm(state: &mut State) -> Response {
 /// Take an unconfirmed change back once its time is over.
 pub fn tick(state: &mut State, now: Instant) {
     // A change still being applied is waited for: the next tick comes soon.
-    if state.revert_at.is_none_or(|at| now < at) || state.applying.busy() {
+    if state.applying.busy() {
+        return;
+    }
+    if std::mem::take(&mut state.switching) && state.revert_at.is_some() {
+        // Apply switches the network in the background, a moment after its end.
+        state.revert_at = Some(now + CONFIRM + SWITCH);
+    }
+    if state.revert_at.is_none_or(|at| now < at) {
         return;
     }
     state.revert_at = None;

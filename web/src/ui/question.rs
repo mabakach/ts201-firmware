@@ -10,12 +10,14 @@ const KEPT: Duration = Duration::from_secs(30);
 pub struct Question<T> {
     /// The unanswered question and when it was asked.
     pending: Option<(Receiver<T>, Instant)>,
+    /// The pending answer tells of a time that no longer counts.
+    stale: bool,
     answer: Option<(T, Instant)>,
 }
 
 impl<T> Default for Question<T> {
     fn default() -> Question<T> {
-        Question { pending: None, answer: None }
+        Question { pending: None, stale: false, answer: None }
     }
 }
 
@@ -31,7 +33,9 @@ impl<T: Send + 'static> Question<T> {
         if let Some((receiver, _)) = &self.pending {
             match receiver.try_recv() {
                 Ok(answer) => {
-                    self.answer = Some((answer, Instant::now()));
+                    if !std::mem::take(&mut self.stale) {
+                        self.answer = Some((answer, Instant::now()));
+                    }
                     self.pending = None;
                 }
                 Err(TryRecvError::Disconnected) => self.pending = None,
@@ -49,6 +53,7 @@ impl<T: Send + 'static> Question<T> {
                     std::thread::spawn(move || {
                         let _ = send.send(question());
                     });
+                    self.stale = false;
                     // Only a new question is waited for.
                     if let Ok(answer) = receiver.recv_timeout(wait) {
                         self.answer = Some((answer, Instant::now()));
@@ -74,6 +79,7 @@ impl<T: Send + 'static> Question<T> {
 
     /// Only an answer to come counts from here on.
     pub fn forget(&mut self) {
+        self.stale = self.pending.is_some();
         self.answer = None;
     }
 }

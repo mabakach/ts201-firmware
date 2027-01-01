@@ -183,6 +183,11 @@ fn info(state: &State) -> String {
 
 pub fn show(state: &mut State, csrf: &str, now: Instant) -> Response {
     let mut body = network::notice(state, csrf);
+    // A change applied in the background may have failed with nobody looking.
+    state.applying.busy();
+    if let Some(failure) = &state.applying.failure {
+        body.push_str(&html::message(failure));
+    }
     // While an action runs, the disks are its own.
     let mut snapshot = None;
     let mut missing = None;

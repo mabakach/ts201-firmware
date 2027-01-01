@@ -44,8 +44,9 @@ impl System for Fake {
     }
 
     fn inventory(&self) -> Result<Inventory, String> {
-        let _answering = self.2.lock().unwrap();
+        // Read before waiting: a late answer tells what was there when asked.
         let first = if self.3.load(Ordering::Relaxed) { "sdd" } else { "sda" };
+        let _answering = self.2.lock().unwrap();
         let disk = |name: &str, model: &str, volume| Disk {
             name: name.into(), bytes: 2_000_398_934_016, model: model.into(), volume, foreign: false,
         };
@@ -1510,4 +1511,58 @@ fn a_change_that_takes_long_goes_on_in_the_background() {
     assert!(page.body.contains("Gespeichert") && !refresh(&page), "{}", page.body);
     assert!(page.body.contains("href=\"/users\""), "{}", page.body);
     assert!(password(&browser));
+}
+
+/// The count for taking the change back starts when the network was switched,
+/// which apply does last.
+#[test]
+fn a_slow_apply_does_not_eat_the_time_to_confirm_the_network() {
+    let mut browser = Browser::logged_in("late-switch", "");
+    browser.state.set_probe_limit(Duration::from_millis(20));
+    let gate = browser.calls.7.clone();
+    let slow = gate.lock().unwrap();
+    assert_eq!(browser.network("static", "10.0.0.2/8", "box").status, 200);
+    browser.state.tick(browser.now + Duration::from_secs(200));
+    drop(slow);
+    std::thread::sleep(Duration::from_millis(200));
+    let done = browser.now + Duration::from_secs(200);
+    browser.state.tick(done);
+    browser.state.tick(done + Duration::from_secs(80));
+    assert_eq!(browser.applied(), 1);
+    browser.state.tick(done + Duration::from_secs(120));
+    assert_eq!(browser.applied(), 2);
+}
+
+#[test]
+fn a_hung_apply_does_not_lock_the_interface_for_ever() {
+    let mut browser = Browser::logged_in("hung", "");
+    browser.state.set_probe_limit(Duration::from_millis(20));
+    let gate = browser.calls.7.clone();
+    let hung = gate.lock().unwrap();
+    browser.post("/system/ssh", &[("keys", "")]);
+    browser.state.set_apply_limit(Duration::ZERO);
+    let page = browser.get("/applying");
+    assert!(page.body.contains("nicht abgeschlossen") && !refresh(&page), "{}", page.body);
+    assert!(browser.get("/").body.contains("nicht abgeschlossen"));
+    browser.post("/system/power", &[("action", "reboot"), ("sure", "yes")]);
+    assert!(browser.called("power reboot=true"));
+    drop(hung);
+}
+
+#[test]
+fn an_answer_asked_before_does_not_decide_what_is_erased() {
+    let mut browser = Browser::logged_in("late-answer", "");
+    let token = once(&browser.post("/storage/destroy", &[("volume", "1")]));
+    browser.state.set_probe_limit(Duration::from_millis(20));
+    let gate = browser.calls.2.clone();
+    let silent = gate.lock().unwrap();
+    browser.get("/storage/disk/sda");
+    // The disks change while that question waits for its answer.
+    browser.calls.3.store(true, Ordering::Relaxed);
+    drop(silent);
+    std::thread::sleep(Duration::from_millis(100));
+    browser.state.set_probe_limit(Duration::from_secs(1));
+    assert_eq!(browser.confirm("/storage/destroy", &token, "LÖSCHEN").status, 409);
+    browser.state.wait();
+    assert!(browser.actions().is_empty(), "{:?}", browser.actions());
 }

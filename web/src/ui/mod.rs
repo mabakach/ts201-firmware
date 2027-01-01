@@ -71,6 +71,8 @@ pub struct State {
     silent_after: Duration,
     /// When an unconfirmed network change is taken back.
     revert_at: Option<Instant>,
+    /// The network is still to be switched: the count starts after that.
+    switching: bool,
     /// The flash is being written; nothing may change any more.
     installing: bool,
     update_error: Option<Msg>,
@@ -87,12 +89,16 @@ impl State {
         let mut state =
             State { config, root, system: system.into(), jobs: Default::default(), applying: Default::default(),
                     sessions: auth::Sessions::new(), probe_limit: PROBE_LIMIT, silent_after: SILENT_AFTER,
-                    revert_at: None, installing: false, update_error: None,
+                    revert_at: None, switching: false, installing: false, update_error: None,
                     stopping: false, discard_at: None, language: i18n::choose(None, None) };
         if network::pending(&state) {
             state.revert_at = Some(Instant::now() + network::CONFIRM);
         }
         state
+    }
+
+    pub fn set_apply_limit(&mut self, limit: Duration) {
+        self.applying.set_limit(limit);
     }
 
     pub fn set_silent_after(&mut self, after: Duration) {
@@ -301,7 +307,7 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
     let response = pages(state, request, now, &csrf);
     // A change of this request that is not done yet. A changed network keeps
     // its own page: the address of this one may be gone soon.
-    if state.applying.started == started || !state.applying.busy() {
+    if state.applying.started == started || !state.applying.late {
         return response;
     }
     state.applying.came_from(section(&request.path));
