@@ -74,6 +74,10 @@ Das Gerät meldet sich per mDNS als `<hostname>.local`, ab Werk `ts201.local`, a
 
 Passwort vergessen: per SSH oder über die [serielle Konsole](Serielle-Konsole.md) anmelden und `rm /config/web/password` ausführen. Der nächste Besuch richtet ein neues ein. SSH geht nur, wenn vorher ein Schlüssel hinterlegt wurde; sonst bleibt nur die serielle Konsole, also das geöffnete Gerät. Darum am besten gleich nach der Einrichtung unter „System“ einen Schlüssel hinterlegen.
 
+Die Oberfläche spricht Deutsch und Englisch. Ohne Wahl gilt die Sprache des Browsers, sonst Englisch; der Umschalter in der Kopfzeile gilt je Browser (Cookie). Meldungen von `mdadm` und anderen Programmen bleiben englisch. Eine weitere Sprache ist eine Datei `web/lang/<Kürzel>.properties` mit allen Schlüsseln, danach neu bauen.
+
+Die Startseite zeigt je Bereich eine Karte mit dem Stand: Adresse und Link, Benutzer und Gruppen, Freigaben, Belegung und Zustand der Platten, Arbeitsspeicher, Laufzeit und SSH. Unter jeder Seite stehen Version und Baudatum des Images.
+
 Jede gespeicherte Änderung an Netzwerk, Freigaben, SSH oder Zeit und das Anlegen oder Löschen eines Benutzers startet die Dienste neu, auch SMB. Laufende Kopiervorgänge brechen dabei ab.
 
 ### Netzwerk ändern
@@ -82,7 +86,9 @@ Unter „Netzwerk“ lassen sich Name, DHCP oder feste Adresse, Gateway und DNS 
 
 ## Platten
 
-Unter „Platten“ stehen Platten mit SMART-Zustand und die Volumes mit Zustand und Belegung. Volumes lassen sich anlegen, löschen und, bei einem eingeschränkten RAID 1, mit einer neuen Platte ergänzen. Jede löschende Aktion zeigt zuerst die betroffenen Platten und verlangt das Wort `LÖSCHEN`. Während eines Vorgangs nimmt die Oberfläche keine weitere Änderung an Platten, Netzwerk, Benutzern, Passwörtern der Benutzer und Freigaben an.
+Unter „Platten“ stehen Platten mit SMART-Zustand und die Volumes mit Zustand und Belegung. Volumes lassen sich anlegen, löschen und, bei einem eingeschränkten RAID 1, mit einer neuen Platte ergänzen. Jede löschende Aktion zeigt zuerst die betroffenen Platten und verlangt das Wort `LÖSCHEN` (englisch `DELETE`). Während eines Vorgangs nimmt die Oberfläche keine weitere Änderung an Platten, Netzwerk, Benutzern, Passwörtern der Benutzer und Freigaben an.
+
+„Details“ bei einer Platte zeigt Modell, Seriennummer, Firmware, Temperatur, Betriebsstunden, Einschaltvorgänge, umgelagerte, ausstehende und nicht korrigierbare Sektoren mit Einordnung, die Attributtabelle und frühere Selbsttests. Angestossen werden Selbsttests dort nicht.
 
 Haben sich die Platten seit der Bestätigungsseite geändert, wird nichts gelöscht; die Aktion ist dann neu auszulösen. Antwortet eine Platte nicht innert 20 Sekunden, meldet die Seite „Die Platten antworten nicht“.
 
@@ -95,7 +101,8 @@ Unter „Info“ stehen die Version des Images, der Zeitpunkt des Baus und die e
 Unter „System“:
 
 - SSH ein- und ausschalten, öffentliche Schlüssel hinterlegen. Schlüssel in `/config/ssh/authorized_keys` gelten zusätzlich.
-- Zeitserver (Vorgabe `pool.ntp.org`), oder die Uhr von Hand stellen. Angezeigt und gestellt wird in UTC.
+- Zeitzone (Vorgabe UTC, Sommerzeit wird automatisch umgestellt). Anzeige, Stellen von Hand und Systemprotokoll verwenden sie; die Hardware-Uhr läuft in UTC.
+- Zeitserver (Vorgabe `pool.ntp.org`), oder die Uhr von Hand stellen.
 - Passwort der Oberfläche ändern; andere Anmeldungen enden dabei.
 - Neu starten und herunterfahren, jeweils mit Rückfrage.
 
@@ -122,7 +129,7 @@ Ohne Oberfläche, per SSH (die Verbindung bleibt dabei stehen):
 
 ## Benutzer und Freigaben
 
-In der Oberfläche unter „Benutzer“ und „Freigaben“. Passwörter für SMB brauchen dort mindestens 8 Zeichen. Das Löschen einer Freigabe lässt die Dateien liegen. Solange eine Netzänderung nicht bestätigt ist, lassen sich Benutzer und Freigaben nicht ändern.
+In der Oberfläche unter „Benutzer“ und „Freigaben“, als Tabellen mit den Aktionen je Zeile. Löschen fragt nach. Auf der Seite „Benutzer“ stehen auch die Gruppen: Eine Freigabe kann einer Gruppe Lese- oder Schreibrechte geben; Schreiben gewinnt vor Lesen. Passwörter für SMB brauchen dort mindestens 8 Zeichen. Das Löschen einer Freigabe lässt die Dateien liegen. Solange eine Netzänderung nicht bestätigt ist, lassen sich Benutzer und Freigaben nicht ändern.
 
 Ohne Oberfläche:
 

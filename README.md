@@ -28,6 +28,8 @@ Verbindung zu QNAP.
 | Status-LED grün, Neustart, Ausschalten | nicht nachgebildet | geprüft |
 | Flash sichern und schreiben per Kabel | nicht nachgebildet | geprüft |
 | [Update über die Weboberfläche](docs/handbuch/Bedienung.md#aktualisieren), auch mit eingehängtem RAID 1 | geprüft | geprüft |
+| Gruppen für Freigaben, Zeitzone, SMART-Detailansicht (seit 0.3.0) | geprüft | ungeprüft |
+| Weboberfläche auf Deutsch und Englisch, Übersicht mit Grafiken, Layout für Mobilgeräte (seit 0.3.0) | geprüft, Layout bis 320 px in Chrome | ungeprüft |
 | Zurück zu QNAP | nicht nachgebildet | ungeprüft |
 
 Ausführliche Dokumentation: [Handbuch](docs/handbuch/README.md). Entwurf und Pläne

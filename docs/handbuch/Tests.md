@@ -19,7 +19,7 @@ Bricht beim ersten fehlgeschlagenen Schritt ab.
 | `tests/test_image_size.py` | SquashFS höchstens 12 MB |
 | `tests/test_qemu_console.py` | der Testaufbau übersteht eine stehende serielle Ausgabe |
 | `tests/qemu_smoke.py` | Start, Grundfunktionen, SSH nur mit Schlüssel, kein NFS |
-| `cargo test` (im Container) | Platteninventar, Konfigurationsparser, erzeugte Dienstdateien, Kommandozeile, HTTP, Seiten der Weboberfläche |
+| `cargo test` (im Container) | Platteninventar, Konfigurationsparser, erzeugte Dienstdateien, Kommandozeile, HTTP, Seiten der Weboberfläche, Vollständigkeit der Sprachdateien, Zeitzonen |
 | `tests/test_fallback_check.sh` | ungültige Rückfallwerte brechen den Bau ab |
 | `tests/qemu_network.py` | Rückfalladresse ohne DHCP, Ablösung durch eine spätere Zusage, vergebene Adresse, Ankündigung per mDNS |
 | `tests/qemu_boot.py` | nur lesbares Root, `/config` bleibt über Neustarts |
@@ -65,3 +65,7 @@ Zwei leere Platten und ein Konfigurationsspeicher, alles nur für diesen Lauf:
         -nic user,model=rtl8139'
 
 Anmelden als `root`. Die leeren Platten heissen `sdc` und `sdd`. QEMU beenden mit `Ctrl-A x`.
+
+## Seiten ansehen
+
+`TS201_PAGES=<Verzeichnis> cargo test --test ui -- --ignored pages_for_a_look` schreibt die Seiten mit Beispieldaten als HTML-Dateien, auf Deutsch und Englisch. So lässt sich das Layout in einem Browser ohne Gerät prüfen, auch schmal.
