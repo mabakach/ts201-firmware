@@ -8,7 +8,7 @@ use crate::http::{Request, Response};
 use crate::i18n::{t, ta, Msg};
 use crate::update::package::{check, Package};
 
-use super::{html, network, page, redirect, system, State};
+use super::{html, network, page, redirect, release, system, State};
 
 /// Where an uploaded package is until it is installed or discarded.
 pub fn package_path(state: &State) -> PathBuf {
@@ -29,12 +29,6 @@ pub fn remove_packages(state: &State) {
     let _ = fs::remove_file(install_path(state));
 }
 
-fn installed(state: &State, key: &str) -> String {
-    let release = fs::read_to_string(state.root.join("usr/share/ts201/release")).unwrap_or_default();
-    let found = release.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('\t'));
-    found.unwrap_or("?").to_string()
-}
-
 /// The section of the system page.
 pub fn section(state: &State, csrf: &str) -> String {
     let mut body = format!("<h2>{}</h2>\n<div class=\"panel\">", t("k.update.title"));
@@ -44,7 +38,7 @@ pub fn section(state: &State, csrf: &str) -> String {
             t("k.update.failed") + " " + &error.html()));
     }
     body.push_str(&format!("<p>{} {}</p>\n",
-        t("k.update.installed"), html::escape(&installed(state, "version"))));
+        t("k.update.installed"), html::escape(&release(state, "version"))));
     // The file is the last field: the token has to arrive before it.
     body.push_str(&html::upload_form("/update", csrf, &format!(
         "<label>{} <input type=\"file\" name=\"package\" accept=\".update\" \
@@ -72,7 +66,7 @@ fn versions(state: &State, found: &Package, csrf: &str, notice: &str) -> Respons
          <p><strong>{}</strong></p>\n{}{}</div>",
         notice,
         row(&t("k.update.row_installed"), ta("k.update.version_built",
-            &[&installed(state, "version"), &installed(state, "built")])),
+            &[&release(state, "version"), &release(state, "built")])),
         row(&t("k.update.row_new"), ta("k.update.version_built", &[&found.version, &found.built])),
         t("k.update.warning"),
         html::form("/update/install", csrf, &shown),

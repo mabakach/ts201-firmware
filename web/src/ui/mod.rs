@@ -146,6 +146,13 @@ impl State {
     }
 }
 
+/// A value of the list the build wrote about the image, as plain text.
+fn release(state: &State, key: &str) -> String {
+    let list = std::fs::read_to_string(state.root.join("usr/share/ts201/release")).unwrap_or_default();
+    let found = list.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('\t'));
+    found.unwrap_or("?").to_string()
+}
+
 fn page(status: u16, title: &str, body: &str) -> Response {
     Response { status, headers: Vec::new(), body: html::page(title, body) }
 }
@@ -178,7 +185,7 @@ pub fn upload_refused(state: &State, status: u16) -> Response {
     // Without the request there is only the language of the last one.
     let html = html::frame(&response.body, &html::Header {
         device: "ts201", path: "/system", theme: None, language: state.language,
-        csrf: &state.sessions.anonymous, logged_in: false,
+        csrf: &state.sessions.anonymous, logged_in: false, image: None,
     });
     response.body = i18n::translate(&html, state.language);
     response
@@ -256,6 +263,8 @@ pub fn handle_at(state: &mut State, request: &Request, now: Instant) -> Response
             language: state.language,
             csrf: session.as_deref().unwrap_or(&state.sessions.anonymous),
             logged_in: session.is_some(),
+            // Not before the login: the version is nobody else's business.
+            image: session.is_some().then(|| (release(state, "version"), release(state, "built"))),
         });
         response.body = i18n::translate(&response.body, state.language);
     }

@@ -88,6 +88,7 @@ def login_checks(checks: Checks, guest: Guest) -> None:
     body = browser.open("/")[2]
     checks.check("an English browser reads English", "Log out" in body and "<!--" not in body, body)
     browser.language = "de"
+    checks.check("the footer names the image", re.search(r"<footer><span>Version \d+\.\d+\.\d+", body) is not None, body)
     status, _, body = browser.open("/info")
     for part in ("<td>Linux-Kernel</td><td data-label=\"Version\">6.18.71</td>", "<td>Buildroot</td>", "<td>BusyBox</td>",
                  "<td>Dropbear</td>", "<td>OpenSSL</td>", "github.com/mabakach/ts201-firmware"):

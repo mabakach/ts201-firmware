@@ -1,7 +1,7 @@
 //! The frame of the pages. Everything that comes from outside goes through
 //! escape.
 
-use crate::i18n::{self, t, Msg};
+use crate::i18n::{self, t, ta, Msg};
 
 pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -27,6 +27,7 @@ const SECTIONS: [(&str, &str); 7] = [
 /// Where frame() puts what depends on the request. Text from outside is
 /// escaped and cannot contain these.
 const LANG: &str = "<!--lang-->";
+const FOOTER: &str = "<!--footer-->";
 const THEME: &str = "<!--theme-->";
 const HEADER: &str = "<!--header-->";
 
@@ -36,7 +37,7 @@ pub fn page(title: &str, body: &str) -> String {
         "<!doctype html>\n<html lang=\"{LANG}\"{THEME}>\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <title>{title}</title>\n<style>\n{STYLE}</style>\n</head>\n<body>\n{HEADER}<main>\n\
-         <h1>{title}</h1>\n{body}\n</main>\n</body>\n</html>\n"
+         <h1>{title}</h1>\n{body}\n</main>\n{FOOTER}</body>\n</html>\n"
     )
 }
 
@@ -58,6 +59,8 @@ pub struct Header<'a> {
     pub csrf: &'a str,
     /// Navigation and logout only with a session.
     pub logged_in: bool,
+    /// Version and build time of the image, for the footer.
+    pub image: Option<(String, String)>,
 }
 
 /// Where the switch of the colour mode leads back to.
@@ -113,8 +116,16 @@ pub fn frame(document: &str, header: &Header) -> String {
          <div class=\"tools\">{languages}{switch}</div>{logout}{nav}</div></header>\n",
         escape(header.device)
     );
+    let foot = header.image.as_ref().map_or_else(String::new, |(version, built)| {
+        format!("<footer><span>{}</span> <span>{}</span></footer>\n",
+            ta("k.footer.version", &[version]), ta("k.footer.built", &[built]))
+    });
     let theme = header.theme.map_or(String::new(), |t| format!(" data-theme=\"{}\"", escape(t)));
-    document.replacen(LANG, header.language, 1).replacen(THEME, &theme, 1).replacen(HEADER, &head, 1)
+    document
+        .replacen(LANG, header.language, 1)
+        .replacen(THEME, &theme, 1)
+        .replacen(HEADER, &head, 1)
+        .replacen(FOOTER, &foot, 1)
 }
 
 /// A form that posts to this interface. The fields are HTML.

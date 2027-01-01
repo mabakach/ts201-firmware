@@ -1121,3 +1121,20 @@ fn the_word_that_erases_is_the_one_of_the_language() {
     browser.state.wait();
     assert_eq!(browser.actions().len(), 1);
 }
+
+#[test]
+fn every_page_after_the_login_names_the_version() {
+    let mut browser = Browser::new("footer", "");
+    fs::create_dir_all(browser.root.join("usr/share/ts201")).unwrap();
+    fs::write(browser.root.join("usr/share/ts201/release"),
+              "version\t9.8.7 (abc<1>)\nbuilt\t2027-01-01 10:00 UTC\n").unwrap();
+    let anonymous = browser.get("/setup").body;
+    assert!(!anonymous.contains("9.8.7") && !anonymous.contains("<footer>"), "{anonymous}");
+    browser.set_up();
+    for path in ["/", "/network", "/users", "/storage", "/system", "/info", "/nichts"] {
+        let body = browser.get(path).body;
+        let footer = body.split("<footer>").nth(1).unwrap_or_else(|| panic!("{path}: {body}"));
+        assert!(footer.contains("Version 9.8.7 (abc&lt;1&gt;)"), "{footer}");
+        assert!(footer.contains("gebaut am 2027-01-01 10:00 UTC"), "{footer}");
+    }
+}
