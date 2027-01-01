@@ -10,22 +10,25 @@ Verbindung zu QNAP.
 
 ## Was es kann
 
-| Funktion | Stand |
-|---|---|
-| System aus nur lesbarem SquashFS, Einstellungen in `/config` | in QEMU geprüft |
-| Platten einrichten: RAID 1, RAID 0, einzeln; Platte ersetzen | in QEMU geprüft |
-| Dateifreigaben über SMB (`ksmbd`) mit Benutzern | in QEMU geprüft |
-| SSH, nur mit Schlüssel | in QEMU geprüft |
-| Überwachung der Platten (`storage status`, Systemprotokoll) | in QEMU geprüft |
-| Weboberfläche (HTTPS): Netz, Benutzer, Freigaben, Platten, System | in QEMU geprüft |
-| DHCP mit Rückfalladresse, mDNS | in QEMU geprüft |
-| Start aus dem Flash, DHCP, mDNS, Ersteinrichtung im Web | am Gerät geprüft |
-| Flash sichern und schreiben ([Installation](docs/handbuch/Installation.md)) | am Gerät geprüft |
-| Platten erkennen, SMART lesen, RAID 1 anlegen | am Gerät geprüft |
-| SSH mit hinterlegtem Schlüssel | am Gerät geprüft |
-| SMB-Freigabe: Datei kopieren und wieder öffnen | am Gerät geprüft |
-| [Update über die Weboberfläche](docs/handbuch/Bedienung.md#aktualisieren) | in QEMU geprüft |
-| Zurück zu QNAP | am Gerät ungeprüft |
+| Funktion | In QEMU | Am Gerät (Board V200) |
+|---|---|---|
+| Start aus dem Flash, System nur lesbar, Einstellungen in `/config` | geprüft | geprüft |
+| DHCP | geprüft | geprüft |
+| Rückfalladresse ohne DHCP | geprüft | ungeprüft |
+| mDNS (`ts201.local`) | geprüft | geprüft |
+| Weboberfläche über HTTPS, Ersteinrichtung mit Passwort | geprüft | geprüft |
+| Feste Netzwerkadresse mit Bestätigung | geprüft | ungeprüft |
+| Benutzer | geprüft | geprüft |
+| Freigaben über SMB (`ksmbd`): Datei kopieren und wieder öffnen | geprüft | geprüft |
+| SSH, nur mit Schlüssel | geprüft | geprüft |
+| Platten erkennen, SMART lesen | geprüft | geprüft |
+| RAID 1 anlegen | geprüft | geprüft |
+| RAID 0, einzelne Platten, Platte ersetzen | geprüft | ungeprüft |
+| Überwachung der Platten (`storage status`, Systemprotokoll, rote LED) | geprüft, ohne LED | ungeprüft |
+| Status-LED grün, Neustart, Ausschalten | nicht nachgebildet | geprüft |
+| Flash sichern und schreiben per Kabel | nicht nachgebildet | geprüft |
+| [Update über die Weboberfläche](docs/handbuch/Bedienung.md#aktualisieren) | geprüft | ungeprüft |
+| Zurück zu QNAP | nicht nachgebildet | ungeprüft |
 
 Ausführliche Dokumentation: [Handbuch](docs/handbuch/README.md). Entwurf und Pläne
 liegen unter `docs/superpowers/`.
@@ -88,6 +91,9 @@ Benutzer und Freigaben stehen in `/config/ts201.conf`, siehe
     unset TS201_OUTPUT
 
 Dieses Image enthält den erzeugten öffentlichen Schlüssel.
+
+Das Image fürs Flash und die Update-Datei: [Image bauen](docs/handbuch/Image-bauen.md#image-fürs-flash),
+schreiben nach [Installation](docs/handbuch/Installation.md).
 
 ## Zugang
 

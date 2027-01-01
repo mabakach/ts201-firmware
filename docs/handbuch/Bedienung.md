@@ -4,6 +4,8 @@ Konfiguriert wird in der [Weboberfläche](#weboberfläche) oder per SSH. Die Obe
 
 ## Platten
 
+> Am Gerät geprüft: Platten erkennen, SMART, RAID 1 anlegen. RAID 0, einzelne Platten und Ersetzen nur in QEMU.
+
     ts201-web storage list
     ts201-web storage create --mode raid1 --erase sda sdb
     ts201-web storage create --mode raid0 --erase sda sdb
@@ -32,7 +34,7 @@ Exit-Code: 0 erledigt, 1 fehlgeschlagen, 2 ungültiger Aufruf, 3 Platte in Benut
 
 ## Netzwerk und Rückfalladresse
 
-> DHCP und mDNS sind am Gerät geprüft, die Rückfalladresse nur in QEMU.
+> DHCP und mDNS sind am Gerät geprüft, die Rückfalladresse und die feste Adresse nur in QEMU.
 
 Vorgabe ist DHCP, der Hostname ist `ts201`. Bekommt das Gerät keine Adresse, fragt es weiter und gilt so lange:
 

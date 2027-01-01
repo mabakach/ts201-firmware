@@ -1,8 +1,8 @@
 # Aufbau
 
-## Flash (geplant, aus Fremdquelle)
+## Flash
 
-Basisadresse `0xff000000`.
+Basisadresse `0xff000000`, Aufteilung am Gerät bestätigt.
 
 | Bereich | Offset | Grösse | Inhalt |
 |---|---|---|---|
@@ -24,7 +24,7 @@ Die Platten tragen nur Daten. Das System läuft auch ohne Platten.
 | `/run/ts201` | tmpfs | erzeugte Dateien der Dienste |
 | `/data/vol1`, `/data/vol2` | ext4 | Daten |
 
-Startreihenfolge: `S05storage` (Volumes), `S30persist` (Schlüssel), `S35apply` (Konfiguration), `S40network`, `S40tls` (Zertifikat), `S45monitor` (RAID-Überwachung), `S49ntp`, `S50avahi-daemon`, `S50dropbear`, `S50lighttpd`, `S55web`, `S60ksmbd`.
+Startreihenfolge: `S02modules` (Treiber, nur am Gerät), `S05storage` (Volumes), `S30persist` (Schlüssel), `S35apply` (Konfiguration), `S40network`, `S40tls` (Zertifikat), `S44led` (Status-LED), `S45monitor` (RAID-Überwachung), `S49ntp`, `S50avahi-daemon`, `S50dropbear`, `S50lighttpd`, `S55web`, `S60ksmbd`.
 
 `lighttpd` (Benutzer `www-data`) macht HTTPS und reicht an `ts201-web serve` (root) über `/run/ts201/web.sock` weiter.
 

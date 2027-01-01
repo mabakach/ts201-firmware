@@ -37,7 +37,7 @@ Bricht beim ersten fehlgeschlagenen Schritt ab.
 | Build-Skript | `sh tests/test_build_sh.sh` | Speicherprüfung, Konfigurationsprüfung, Volumes |
 | Kermit-Skript | `python3 tests/test_send_kernel.py` | Übertragung startet (auf einem Pseudo-Terminal; ohne `kermit` übersprungen) |
 | Geräte-Image | `TS201_OUTPUT=ts201-output-ram ./build.sh run python3 /src/tests/test_ts201_image.py` | Format, Ladeadresse, Grösse, Device Tree, alle Partitionen nur lesbar |
-| Flash-Image | `TS201_OUTPUT=ts201-output-nas ./build.sh run python3 /src/tests/test_ts201_flash.py` | Kernel höchstens 2 MB, System höchstens 12 MB, feste Kernel-Befehlszeile, nur `Config` beschreibbar |
+| Flash-Image | `TS201_OUTPUT=ts201-output-nas ./build.sh run python3 /src/tests/test_ts201_flash.py` | Kernel höchstens 2 MB, System höchstens 12 MB, feste Kernel-Befehlszeile, nur `Kernel`, `System` und `Config` beschreibbar |
 
 Ein einzelner Systemtest: `./build.sh run python3 /src/tests/qemu_disks.py`
 

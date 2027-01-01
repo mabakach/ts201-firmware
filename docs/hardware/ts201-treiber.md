@@ -1,6 +1,6 @@
 # TS-201: Treiber am Gerät
 
-Stand 31.12.2026, geprüft mit dem RAM-System und dem System im Flash (Linux 6.18.71).
+Stand 01.01.2027, geprüft mit dem RAM-System und dem System im Flash (Linux 6.18.71).
 
 ## Gerätenamen
 
@@ -56,13 +56,13 @@ Quelle: NetBSD `sys/arch/sandpoint` (`satmgr.c`, `altboot/brdsetup.c`).
 | Temperatur | kein Sensor am I2C-Bus gefunden |
 | `reboot` | landet in U-Boot |
 | Tasten | alle drei melden sich |
+| SMB | Datei auf das Volume kopiert und wieder geöffnet |
 | SATA | zwei Platten mit je 750 GB erkannt, SMART lesbar, fremde Daten bleiben unberührt |
 | RAID 1 | angelegt über die Weboberfläche; der erste Abgleich läuft mit rund 30 MB/s (750 GB: etwa 7 Stunden) |
 
 ## Offen
 
 - Uhrzeit nach einem Stromausfall
-- Volumes beschreiben und über SMB nutzen
 - Lüfter: ob der Mikrocontroller ihn selbst regelt, Befehle
 
 ## Hilfsprogramm

@@ -48,6 +48,8 @@ Flash-Basis, Flash-Grösse, U-Boot-Adresse, RAM-Grösse und Aufteilung stimmen �
 
 `bootcmd` lädt neben dem Kernel ein Ramdisk-Abbild ab `0xff200000`. Dort soll künftig das SquashFS liegen, das kein Ramdisk-uImage ist. `bootcmd` muss dafür auf `bootm ff000000` geändert werden (`saveenv`), oder es braucht eine andere Lösung. Das betrifft Aufgabe 6 des [Inbetriebnahme-Plans](../superpowers/plans/2026-12-29-hardware-bringup.md).
 
+Erledigt am 31.12.2026: `bootcmd` ist `bootm ff000000`.
+
 ## U-Boot darf das Abbild nicht entpacken
 
 Am 30.12.2026 scheiterten die ersten Starts: Der Startcode meldete beim Entpacken des Kernels `XZ-compressed data is corrupt`, mit gzip `uncompression error`. Eine Prüfsumme im Startcode zeigte, dass die Daten im RAM schon vorher nicht mehr dem Abbild entsprachen, obwohl U-Boot die Übertragung als richtig geprüft hatte. Ohne äussere Kompression (U-Boot kopiert nur) stimmt die Prüfsumme und Linux startet. Warum U-Boots Entpacken die Daten beschädigt, ist nicht geklärt.

@@ -2,7 +2,7 @@
 
 Neue, inoffizielle Firmware für das NAS QNAP TS-201, gebaut mit Buildroot. Das Projekt steht in keiner Verbindung zu QNAP.
 
-> **Seit dem 31.12.2026 auf einem Gerät (Board V200) installiert.** Die Rückkehr zu QNAP ist noch ungeprüft. Wo „in QEMU geprüft“ steht, ist nur das gemeint; QEMU bildet das TS-201 nicht nach.
+> **Seit dem 31.12.2026 auf einem Gerät (Board V200) installiert.** Die Rückkehr zu QNAP ist noch ungeprüft. Was nur in QEMU geprüft ist, kann am Gerät scheitern; QEMU bildet das TS-201 nicht nach.
 
 ## Seiten
 
@@ -17,24 +17,25 @@ Neue, inoffizielle Firmware für das NAS QNAP TS-201, gebaut mit Buildroot. Das 
 
 ## Stand
 
-| Funktion | Stand |
-|---|---|
-| System aus nur lesbarem SquashFS, Einstellungen in `/config` | in QEMU geprüft |
-| Platten: RAID 1, RAID 0, einzeln, Platte ersetzen | in QEMU geprüft |
-| SMB-Freigaben mit Benutzern (`ksmbd`) | in QEMU geprüft |
-| SSH nur mit Schlüssel | in QEMU geprüft |
-| Überwachung der Platten, Speicherbedarf unter Last | in QEMU geprüft |
-| Weboberfläche (HTTPS): Netz, Benutzer, Freigaben, Platten, System | in QEMU geprüft |
-| DHCP mit Rückfalladresse, mDNS | in QEMU geprüft |
-| Start aus dem Flash, Netz (DHCP), mDNS | am Gerät geprüft |
-| Weboberfläche: Ersteinrichtung, Passwort bleibt nach Neustart | am Gerät geprüft |
-| Status-LED, Neustart und Ausschalten über den Mikrocontroller | am Gerät geprüft |
-| [Flash sichern](Installation.md#flash-sichern) und [ins Flash schreiben](Installation.md#ins-flash-schreiben) | am Gerät geprüft |
-| Platten erkennen, SMART lesen, RAID 1 anlegen | am Gerät geprüft |
-| SSH mit hinterlegtem Schlüssel | am Gerät geprüft |
-| SMB-Freigabe: Datei kopieren und wieder öffnen | am Gerät geprüft |
-| [Update über die Weboberfläche](Bedienung.md#aktualisieren) | in QEMU geprüft |
-| Zurück zu QNAP | am Gerät ungeprüft |
+| Funktion | In QEMU | Am Gerät (Board V200) |
+|---|---|---|
+| Start aus dem Flash, System nur lesbar, Einstellungen in `/config` | geprüft | geprüft |
+| DHCP | geprüft | geprüft |
+| Rückfalladresse ohne DHCP | geprüft | ungeprüft |
+| mDNS (`ts201.local`) | geprüft | geprüft |
+| Weboberfläche über HTTPS, Ersteinrichtung mit Passwort | geprüft | geprüft |
+| Feste Netzwerkadresse mit Bestätigung | geprüft | ungeprüft |
+| Benutzer | geprüft | geprüft |
+| Freigaben über SMB (`ksmbd`): Datei kopieren und wieder öffnen | geprüft | geprüft |
+| SSH, nur mit Schlüssel | geprüft | geprüft |
+| Platten erkennen, SMART lesen | geprüft | geprüft |
+| RAID 1 anlegen | geprüft | geprüft |
+| RAID 0, einzelne Platten, Platte ersetzen | geprüft | ungeprüft |
+| Überwachung der Platten (`storage status`, Systemprotokoll, rote LED) | geprüft, ohne LED | ungeprüft |
+| Status-LED grün, Neustart, Ausschalten | nicht nachgebildet | geprüft |
+| Flash sichern und schreiben per Kabel | nicht nachgebildet | geprüft |
+| [Update über die Weboberfläche](Bedienung.md#aktualisieren) | geprüft | ungeprüft |
+| Zurück zu QNAP | nicht nachgebildet | ungeprüft |
 
 ## Gerät
 

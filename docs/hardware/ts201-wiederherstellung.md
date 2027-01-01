@@ -67,6 +67,16 @@ So am 31.12.2026 am Gerät durchgeführt. Die Platten sind ausgebaut, weil das s
 
 Zwischen Schritt 1 und 5 startet das Gerät nicht selbständig: Der QNAP-Kernel findet seine Ramdisk nicht (`Bad Magic Number`) und startet immer wieder neu. Das schadet nicht; Enter gedrückt halten führt zu U-Boot.
 
+## Neue Version per Kabel
+
+Für ein schon installiertes Gerät, wenn das [Update über die Weboberfläche](../handbuch/Bedienung.md#aktualisieren) nicht geht. Noch nötig beim Wechsel von 0.1.0 auf 0.2.0, weil 0.1.0 Kernel und System schreibschützt.
+
+1. `rootfs.squashfs` in den Bereich System schreiben.
+2. `cuImage.ts201-nas` in den Bereich Kernel schreiben.
+3. `reset`.
+
+Config **nicht** löschen, sonst sind Einstellungen und Schlüssel weg. `bootcmd` bleibt.
+
 ## Zurück zu QNAP
 
 Am Gerät noch nicht erprobt.
