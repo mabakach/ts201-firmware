@@ -45,7 +45,8 @@ fn rows(release: &str) -> String {
             let (label, purpose) = KNOWN.get(rank(name)).map_or((*name, "k.info.library"), |k| (k.1, k.2));
             let label = if label.starts_with("k.") { t(label) } else { html::escape(label) };
             format!(
-                "<tr><td>{label}</td><td>{}</td><td class=\"dim\">{}</td></tr>\n",
+                "<tr><td>{label}</td><td data-label=\"{}\">{}</td><td class=\"dim\">{}</td></tr>\n",
+                t("k.info.col_version"),
                 html::escape(version),
                 t(purpose)
             )

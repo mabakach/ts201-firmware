@@ -833,7 +833,7 @@ fn the_info_page_shows_the_image() {
                package\tzz<lib>\t9\npackage\tlinux\t6.18.71\npackage\tlinux-headers\t6.18.71\n\
                package\tinitscripts\t\n").unwrap();
     let body = browser.get("/info").body;
-    for part in ["0.1.0 (abc1234)", "2026-12-30 14:05 UTC", "<td>Linux-Kernel</td>", "6.18.71",
+    for part in ["0.1.0 (abc1234)", "2026-12-30 14:05 UTC", "<td>Linux-Kernel</td>", "6.18.71</td>",
                  "zz&lt;lib&gt;", "href=\"https://github.com/mabakach/ts201-firmware\""] {
         assert!(body.contains(part), "{part} in {body}");
     }

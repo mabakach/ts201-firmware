@@ -89,7 +89,7 @@ def login_checks(checks: Checks, guest: Guest) -> None:
     checks.check("an English browser reads English", "Log out" in body and "<!--" not in body, body)
     browser.language = "de"
     status, _, body = browser.open("/info")
-    for part in ("<td>Linux-Kernel</td><td>6.18.71</td>", "<td>Buildroot</td>", "<td>BusyBox</td>",
+    for part in ("<td>Linux-Kernel</td><td data-label=\"Version\">6.18.71</td>", "<td>Buildroot</td>", "<td>BusyBox</td>",
                  "<td>Dropbear</td>", "<td>OpenSSL</td>", "github.com/mabakach/ts201-firmware"):
         checks.check(f"info names {part}", part in body, (status, body))
     checks.check("info knows version and build time",

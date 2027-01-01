@@ -8,13 +8,15 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 header{background:var(--bar);color:var(--bar-ink)}
-.bar{max-width:48rem;margin:0 auto;padding:.75rem 1rem 0;display:flex;flex-wrap:wrap;align-items:center;gap:.25rem 1rem}
+.bar{--control:2.1rem;max-width:48rem;margin:0 auto;padding:.75rem 1rem 0;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
 .bar.alone{padding-bottom:.75rem}
-.device{font-weight:700;font-size:1.15rem;margin-right:auto}
+.device{font-weight:700;font-size:1.15rem;margin-right:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tools{display:flex;gap:.5rem}
 .bar form{margin:0}
-.bar button{background:none;color:var(--bar-ink);border-color:#ffffff40;padding:.2rem .7rem}
-.choice{display:flex;border:1px solid #ffffff40;border-radius:6px;overflow:hidden}
-.bar .choice button{border:0;border-radius:0;font-weight:400;font-size:.9rem}
+.bar button{height:var(--control);margin:0;padding:0 .7rem;font-size:.9rem;white-space:nowrap;background:none;color:var(--bar-ink);border-color:#ffffff40}
+.choice{display:flex;height:var(--control);border:1px solid #ffffff40;border-radius:6px;overflow:hidden}
+.bar .choice button{height:100%;border:0;border-radius:0;font-weight:400}
+.bar .choice button:focus-visible{outline-offset:-3px;outline-color:var(--bar-ink)}
 .bar .choice button[aria-pressed=true]{background:#ffffff2e;font-weight:600}
 nav{width:100%;display:flex;flex-wrap:wrap;gap:.25rem}
 nav a{color:var(--bar-ink);text-decoration:none;padding:.5rem .8rem;border-radius:6px 6px 0 0}
@@ -22,7 +24,7 @@ nav a:hover{background:#ffffff1a}
 nav a[aria-current]{background:var(--ground);color:var(--ink);font-weight:600}
 main{max-width:48rem;margin:0 auto;padding:1.5rem 1rem 3rem}
 h1{font-size:1.75rem;line-height:1.2;margin:0 0 1.25rem;overflow-wrap:anywhere}
-h2{font-size:1.1rem;margin:2rem 0 .6rem}
+h2{font-size:1.1rem;margin:2rem 0 .6rem;overflow-wrap:anywhere}
 h3{font-size:1rem;margin:0}
 p{margin:.6rem 0}
 a{color:var(--accent)}
@@ -43,7 +45,7 @@ meter::-moz-meter-bar{background:var(--accent)}
 meter::-webkit-meter-bar{background:var(--line)}
 meter::-webkit-meter-optimum-value{background:var(--accent)}
 label{display:block;margin:.6rem 0;font-weight:600}
-input:not([type=checkbox]),select,textarea{display:block;font:inherit;font-weight:400;width:100%;max-width:24rem;margin-top:.25rem;padding:.5rem .65rem;border:1px solid var(--line);border-radius:6px;background:var(--field);color:var(--ink)}
+input:not([type=checkbox]),select,textarea{display:block;min-width:0;font:inherit;font-weight:400;width:100%;max-width:24rem;margin-top:.25rem;padding:.5rem .65rem;border:1px solid var(--line);border-radius:6px;background:var(--field);color:var(--ink)}
 textarea{max-width:100%}
 label.check{display:flex;gap:.6rem;align-items:center;font-weight:400;margin:.4rem 0}
 input[type=checkbox]{width:1.1rem;height:1.1rem;accent-color:var(--accent)}
@@ -56,7 +58,34 @@ button.full{background:var(--bad);color:var(--surface)}
 table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line)}
 th,td{text-align:left;padding:.5rem 1rem;border-top:1px solid var(--line);overflow-wrap:anywhere}
 thead th{border-top:0;background:var(--head)}
-dl{display:grid;grid-template-columns:max-content 1fr;gap:.35rem 2rem;margin:0}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.35rem 2rem;margin:0}
 dt{color:var(--dim)}
-dd{margin:0;font-weight:600}
+dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 .narrow{max-width:24rem;margin:2rem auto}
+/* A finger needs more room than a pointer. */
+@media (pointer:coarse){
+.bar{--control:2.75rem}
+button,.button,input:not([type=checkbox]),select{min-height:2.75rem}
+nav a{padding-block:.65rem}
+label.check{min-height:2.75rem}
+input[type=checkbox]{width:1.4rem;height:1.4rem;flex:none}
+}
+@media (max-width:34rem){
+main{padding-inline:.75rem}
+.bar{padding-inline:.75rem}
+/* Name and logout share the first line, the two switches the next one. */
+.tools{order:2;width:100%}
+nav{order:3}
+nav a{padding-inline:.6rem}
+.panel{padding:.8rem}
+dl{grid-template-columns:minmax(0,1fr);gap:0}
+dd{margin-bottom:.5rem}
+.bays{grid-template-columns:minmax(0,1fr)}
+/* A table becomes one block per row, each cell with the name of its column. */
+table,tbody,tr,td{display:block;width:100%}
+thead{display:none}
+tr{border-top:1px solid var(--line);padding:.4rem 0}
+tr:first-child{border-top:0}
+td{border:0;padding:.15rem .8rem}
+td[data-label]::before{content:attr(data-label) ": ";color:var(--dim)}
+}

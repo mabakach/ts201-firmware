@@ -109,7 +109,8 @@ pub fn frame(document: &str, header: &Header) -> String {
         nav = format!("<nav>{links}</nav>");
     }
     let head = format!(
-        "<header><div class=\"{bar}\"><span class=\"device\">{}</span>\n{languages}{switch}{logout}{nav}</div></header>\n",
+        "<header><div class=\"{bar}\"><span class=\"device\">{}</span>\n\
+         <div class=\"tools\">{languages}{switch}</div>{logout}{nav}</div></header>\n",
         escape(header.device)
     );
     let theme = header.theme.map_or(String::new(), |t| format!(" data-theme=\"{}\"", escape(t)));
