@@ -27,6 +27,8 @@ struct Fake(
     Arc<Mutex<Option<String>>>,
     /// Held by a test to let sda alone fall silent on its page.
     Arc<Mutex<()>>,
+    /// Held by a test to let applying the configuration take long.
+    Arc<Mutex<()>>,
 );
 
 impl System for Fake {
@@ -37,6 +39,7 @@ impl System for Fake {
 
     fn apply(&self) -> Result<Vec<Msg>, Vec<Msg>> {
         self.0.lock().unwrap().push("apply".into());
+        drop(self.7.lock().unwrap());
         Ok(vec![])
     }
 
@@ -1481,4 +1484,30 @@ fn a_silent_disk_is_not_asked_for_by_reloading_for_ever() {
     let silent = gate.lock().unwrap();
     assert!(!refresh(&browser.get("/storage")));
     drop(silent);
+}
+
+#[test]
+fn a_change_that_takes_long_goes_on_in_the_background() {
+    let mut browser = Browser::logged_in("applying", "");
+    browser.state.set_probe_limit(Duration::from_millis(20));
+    let gate = browser.calls.7.clone();
+    let slow = gate.lock().unwrap();
+    let page = browser.post("/users/add", &[("name", "anna"), ("password", "geheim123"), ("repeat", "geheim123")]);
+    assert!(page.body.contains("werden übernommen"), "{}", page.body);
+    assert_eq!(page.headers.iter().find(|h| h.0 == "Refresh").map(|h| h.1.as_str()), Some("2; url=/applying"));
+    assert!(refresh(&browser.get("/applying")));
+    // Everything can be read, nothing else changed or switched off.
+    assert!(browser.get("/users").body.contains("anna"));
+    let refused = browser.post("/shares/save", &[("name", "photos"), ("volume", "1")]);
+    assert!(refused.body.contains("noch übernommen") && !refresh(&refused), "{}", refused.body);
+    let refused = browser.post("/system/power", &[("action", "reboot"), ("sure", "yes")]);
+    assert!(refused.body.contains("noch übernommen"), "{}", refused.body);
+    let password = |b: &Browser| b.calls.0.lock().unwrap().iter().any(|c| c.contains("anna"));
+    assert!(!password(&browser));
+    drop(slow);
+    std::thread::sleep(Duration::from_millis(200));
+    let page = browser.get("/applying");
+    assert!(page.body.contains("Gespeichert") && !refresh(&page), "{}", page.body);
+    assert!(page.body.contains("href=\"/users\""), "{}", page.body);
+    assert!(password(&browser));
 }

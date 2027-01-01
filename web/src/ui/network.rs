@@ -128,7 +128,11 @@ fn save(state: &mut State, request: &Request, now: Instant) -> Result<bool, Msg>
     } else {
         state.remember()?;
     }
-    state.system.apply().map_err(Msg::join)?;
+    let system = state.system.clone();
+    let work = move || system.apply().map_err(Msg::join);
+    if let Some(outcome) = state.applying.start(state.probe_limit, work) {
+        outcome?;
+    }
     Ok(address_changes)
 }
 
@@ -165,7 +169,8 @@ pub fn confirm(state: &mut State) -> Response {
 
 /// Take an unconfirmed change back once its time is over.
 pub fn tick(state: &mut State, now: Instant) {
-    if state.revert_at.is_none_or(|at| now < at) {
+    // A change still being applied is waited for: the next tick comes soon.
+    if state.revert_at.is_none_or(|at| now < at) || state.applying.busy() {
         return;
     }
     state.revert_at = None;
@@ -176,7 +181,13 @@ pub fn tick(state: &mut State, now: Instant) {
         return;
     }
     let _ = fs::remove_file(previous(state));
-    if let Err(errors) = state.system.apply() {
-        eprintln!("apply: {}", Msg::join(errors));
-    }
+    let system = state.system.clone();
+    let work = move || {
+        system.apply().map_err(|errors| {
+            let error = Msg::join(errors);
+            eprintln!("apply: {error}");
+            error
+        })
+    };
+    state.applying.start(state.probe_limit, work);
 }

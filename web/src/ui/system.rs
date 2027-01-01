@@ -127,6 +127,9 @@ fn power(state: &mut State, request: &Request, csrf: &str) -> Response {
     if state.jobs.busy() {
         return show(state, csrf, &html::message(&Msg::new("k.busy.disks", &[])));
     }
+    if state.applying.busy() {
+        return show(state, csrf, &html::message(&Msg::new("k.busy.applying", &[])));
+    }
     if request.field("sure") != "yes" {
         let fields = format!(
             "<input type=\"hidden\" name=\"action\" value=\"{}\">\

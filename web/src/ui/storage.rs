@@ -443,6 +443,9 @@ pub fn submit(state: &mut State, request: &Request, csrf: &str) -> Response {
     if state.jobs.busy() {
         return conflict("k.storage.already");
     }
+    if state.applying.busy() {
+        return conflict("k.busy.applying");
+    }
     let token = request.field("once");
     // What erases is decided on what the disks say now.
     state.jobs.plain.forget();

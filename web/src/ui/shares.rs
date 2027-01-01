@@ -7,10 +7,20 @@ use crate::i18n::{t, ta, Msg};
 
 use super::{auth, html, network, page, State};
 
-/// Change the file and make the system follow. Returns the warnings of apply.
+/// Change the file and make the system follow. Returns the warnings of apply,
+/// none if that takes longer than a page waits.
 pub fn change(
     state: &mut State,
     edit: impl FnOnce(&mut Config) -> Result<(), Msg>,
+) -> Result<Vec<Msg>, Msg> {
+    change_then(state, edit, |_| Ok(()))
+}
+
+/// `then` needs what apply made, an account for example.
+fn change_then(
+    state: &mut State,
+    edit: impl FnOnce(&mut Config) -> Result<(), Msg>,
+    then: impl FnOnce(&dyn super::System) -> Result<(), Msg> + Send + 'static,
 ) -> Result<Vec<Msg>, Msg> {
     // Taking the network change back would take this one with it.
     if network::pending(state) {
@@ -21,7 +31,13 @@ pub fn change(
     edit(&mut config)?;
     state.save(&config)?;
     state.remember()?;
-    state.system.apply().map_err(Msg::join)
+    let system = state.system.clone();
+    let work = move || {
+        let warnings = system.apply().map_err(Msg::join)?;
+        then(system.as_ref())?;
+        Ok(warnings)
+    };
+    state.applying.start(state.probe_limit, work).unwrap_or_else(|| Ok(Vec::new()))
 }
 
 /// The names go into section headers: nothing else may pass.
@@ -161,15 +177,15 @@ fn new_password(request: &Request) -> Result<&str, Msg> {
 
 fn add(state: &mut State, request: &Request) -> Result<Vec<Msg>, Msg> {
     let name = checked(request.field("name"))?;
-    let password = new_password(request)?;
-    let warnings = change(state, |config| {
+    let password = new_password(request)?.to_string();
+    let user = name.clone();
+    change_then(state, |config| {
         let uid = (1000..).find(|uid| config.users.iter().all(|u| u.uid != *uid)).expect("a free uid");
         config.users.push(User { name: name.clone(), uid });
         Ok(())
-    })?;
+    },
     // After apply: the account has to exist.
-    state.system.set_password(&name, password)?;
-    Ok(warnings)
+    move |system| system.set_password(&user, &password).map_err(Msg::raw))
 }
 
 fn password(state: &mut State, request: &Request) -> Result<Vec<Msg>, Msg> {

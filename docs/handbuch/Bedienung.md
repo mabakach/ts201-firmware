@@ -78,7 +78,7 @@ Die Oberfläche spricht Deutsch und Englisch. Ohne Wahl gilt die Sprache des Bro
 
 Die Startseite zeigt je Bereich eine Karte mit dem Stand: Adresse und Link, Benutzer und Gruppen, Freigaben, Belegung und Zustand der Platten, Arbeitsspeicher, Laufzeit und SSH. Unter jeder Seite stehen Version und Baudatum des Images.
 
-Jede gespeicherte Änderung an Netzwerk, Freigaben, SSH oder Zeit und das Anlegen oder Löschen eines Benutzers startet die Dienste neu, auch SMB. Laufende Kopiervorgänge brechen dabei ab.
+Jede gespeicherte Änderung an Netzwerk, Freigaben, SSH oder Zeit und das Anlegen oder Löschen eines Benutzers startet die Dienste neu, auch SMB. Laufende Kopiervorgänge brechen dabei ab. Dauert das länger als eine Sekunde, meldet die Seite „Die Änderungen werden übernommen“ und lädt sich selbst neu; bis dahin nimmt die Oberfläche keine weitere Änderung an.
 
 ### Netzwerk ändern
 

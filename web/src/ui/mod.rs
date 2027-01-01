@@ -10,6 +10,7 @@ use crate::storage::{Inventory, Smart};
 use crate::http::{Request, Response};
 use crate::i18n::{self, t, Msg};
 
+mod applying;
 mod auth;
 mod info;
 pub mod html;
@@ -64,6 +65,7 @@ pub struct State {
     root: PathBuf,
     system: Arc<dyn System>,
     jobs: storage::Jobs,
+    applying: applying::Applying,
     sessions: auth::Sessions,
     probe_limit: Duration,
     silent_after: Duration,
@@ -83,7 +85,7 @@ pub struct State {
 impl State {
     pub fn new(config: PathBuf, root: PathBuf, system: Box<dyn System>) -> State {
         let mut state =
-            State { config, root, system: system.into(), jobs: Default::default(),
+            State { config, root, system: system.into(), jobs: Default::default(), applying: Default::default(),
                     sessions: auth::Sessions::new(), probe_limit: PROBE_LIMIT, silent_after: SILENT_AFTER,
                     revert_at: None, installing: false, update_error: None,
                     stopping: false, discard_at: None, language: i18n::choose(None, None) };
@@ -136,6 +138,9 @@ impl State {
         }
         if self.jobs.busy() {
             return Err(Msg::new("k.busy.disks", &[]));
+        }
+        if self.applying.busy() {
+            return Err(Msg::new("k.busy.applying", &[]));
         }
         Ok(())
     }
@@ -292,8 +297,36 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
     let Some(csrf) = session else {
         return redirect("/login");
     };
+    let started = state.applying.started;
+    let response = pages(state, request, now, &csrf);
+    // A change of this request that is not done yet. A changed network keeps
+    // its own page: the address of this one may be gone soon.
+    if state.applying.started == started || !state.applying.busy() {
+        return response;
+    }
+    state.applying.came_from(section(&request.path));
+    if request.path == "/network" {
+        return response;
+    }
+    state.applying.response()
+}
+
+/// The page of the menu that a form belongs to.
+fn section(path: &str) -> &'static str {
+    let first = path.split('/').nth(1).unwrap_or_default();
+    match first {
+        "users" | "groups" => "/users",
+        "shares" => "/shares",
+        "network" => "/network",
+        _ => "/system",
+    }
+}
+
+fn pages(state: &mut State, request: &Request, now: Instant, csrf: &str) -> Response {
+    let csrf = csrf.to_string();
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/") => overview::show(state, &csrf, now),
+        ("GET", "/applying") => state.applying.response(),
         ("GET", "/info") => info::show(state),
         ("POST", "/logout") => auth::logout(state, request),
         ("GET", "/network") => network::show(state, &csrf),

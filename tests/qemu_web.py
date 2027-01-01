@@ -69,6 +69,10 @@ class Browser:
                 break
             time.sleep(int(headers["Refresh"]))
             status, headers, body = fetch(f"https://127.0.0.1:{HTTPS}{path}", data, sent)
+        # A change that takes long is followed until it is applied.
+        while fields is not None and "url=/applying" in headers.get("Refresh", ""):
+            time.sleep(2)
+            status, headers, body = fetch(f"https://127.0.0.1:{HTTPS}/applying", None, sent)
         if "Set-Cookie" in headers:
             self.cookie = headers["Set-Cookie"].split(";")[0]
         token = re.search(r'name="csrf" value="([^"]*)"', body)
