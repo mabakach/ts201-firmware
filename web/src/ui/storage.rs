@@ -3,6 +3,7 @@
 
 use std::sync::mpsc::{channel, Receiver};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use crate::http::{Request, Response};
 use crate::i18n::{self, t, ta, Msg};
@@ -27,8 +28,11 @@ pub struct Jobs {
     offered: Vec<(String, Action, String)>,
     /// A question to the disks that is still unanswered.
     probe: Option<Receiver<Result<Snapshot, String>>>,
-    /// The same for the page of one disk.
-    detail: Option<Receiver<String>>,
+    /// The same for the pages of single disks, by name: a silent disk does not
+    /// hide the others.
+    detail: Vec<(String, Receiver<String>)>,
+    /// What the disks last said about their health, and when.
+    health: Vec<(String, Instant, Smart)>,
     running: Option<JoinHandle<Result<(), String>>>,
     /// What went wrong the last time.
     failure: Option<String>,
@@ -90,12 +94,34 @@ pub(super) struct Snapshot {
     pub usage: Vec<Option<(String, String, u8)>>,
 }
 
+/// How long the start page relies on what a disk said about its health.
+const HEALTH_AGE: Duration = Duration::from_secs(15 * 60);
 const SILENT: &str = "k.storage.silent";
 
 /// Ask the disks, but not for ever: a dying one blocks its commands for
 /// minutes, and every page waits for this one. The question goes on in its own
 /// thread; no second one starts while it is unanswered.
 pub(super) fn probe(state: &mut State, details: bool) -> Result<Snapshot, Msg> {
+    query(state, details, Vec::new())
+}
+
+/// For the start page: like the details, but a disk is asked for its health
+/// only when the last answer is old, so that a look at it does not wake them.
+pub(super) fn glance(state: &mut State, now: Instant) -> Result<Snapshot, Msg> {
+    state.jobs.health.retain(|(_, asked, _)| now.saturating_duration_since(*asked) < HEALTH_AGE);
+    let known: Vec<(String, Smart)> =
+        state.jobs.health.iter().map(|(name, _, health)| (name.clone(), *health)).collect();
+    let snapshot = query(state, true, known)?;
+    for (disk, health) in snapshot.found.disks.iter().zip(&snapshot.health) {
+        if !state.jobs.health.iter().any(|(name, ..)| *name == disk.name) {
+            state.jobs.health.push((disk.name.clone(), now, *health));
+        }
+    }
+    Ok(snapshot)
+}
+
+/// `known` is not asked again.
+fn query(state: &mut State, details: bool, known: Vec<(String, Smart)>) -> Result<Snapshot, Msg> {
     if state.jobs.probe.as_ref().is_some_and(|answer| answer.try_recv().is_err()) {
         return Err(Msg::new(SILENT, &[]));
     }
@@ -106,7 +132,14 @@ pub(super) fn probe(state: &mut State, details: bool) -> Result<Snapshot, Msg> {
             let mut health = Vec::new();
             let mut usage = Vec::new();
             if details {
-                health = found.disks.iter().map(|d| system.health(&d.name)).collect();
+                health = found
+                    .disks
+                    .iter()
+                    .map(|disk| match known.iter().find(|(name, _)| *name == disk.name) {
+                        Some((_, health)) => *health,
+                        None => system.health(&disk.name),
+                    })
+                    .collect();
                 usage = found.volumes.iter().map(|v| system.usage(v.index)).collect();
             }
             Snapshot { found, health, usage }
@@ -134,22 +167,22 @@ pub(super) fn find_disk(state: &mut State, name: &str) -> Result<Option<String>,
 /// Ask one disk for all it knows, with the same limit as probe.
 pub(super) fn details(state: &mut State, name: &str) -> Result<String, Msg> {
     let silent = || Msg::new(SILENT, &[]);
-    if state.jobs.detail.as_ref().is_some_and(|answer| answer.try_recv().is_err()) {
-        return Err(silent());
+    if let Some(at) = state.jobs.detail.iter().position(|pending| pending.0 == name) {
+        if state.jobs.detail[at].1.try_recv().is_err() {
+            return Err(silent());
+        }
+        state.jobs.detail.remove(at);
     }
     let system = state.system.clone();
-    let name = name.to_string();
+    let asked = name.to_string();
     let (send, answer) = channel();
     std::thread::spawn(move || {
-        let _ = send.send(system.smart(&name));
+        let _ = send.send(system.smart(&asked));
     });
     match answer.recv_timeout(state.probe_limit) {
-        Ok(text) => {
-            state.jobs.detail = None;
-            Ok(text)
-        }
+        Ok(text) => Ok(text),
         Err(_) => {
-            state.jobs.detail = Some(answer);
+            state.jobs.detail.push((name.to_string(), answer));
             Err(silent())
         }
     }
@@ -421,7 +454,9 @@ pub fn submit(state: &mut State, request: &Request, csrf: &str) -> Response {
     let Some(position) = state.jobs.offered.iter().position(|offer| offer.0 == token) else {
         return conflict("k.storage.expired");
     };
-    if request.field("confirm") != i18n::text(state.language, "k.storage.word") {
+    // The page may have been shown in another language than this request asks for.
+    let typed = request.field("confirm");
+    if !i18n::LANGUAGES.iter().any(|(code, _)| typed == i18n::text(code, "k.storage.word")) {
         return overview(state, csrf, Some(Msg::new("k.storage.unconfirmed", &[])));
     }
     let (_, action, shown) = state.jobs.offered.remove(position);

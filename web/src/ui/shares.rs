@@ -333,18 +333,35 @@ fn share_form(config: &Config, share: Option<&Share>, csrf: &str) -> String {
             _ => "-",
         };
         let choices = [("-", t("k.share.none")), ("ro", t("k.share.read")), ("rw", t("k.share.write"))];
-        fields.push_str(&select(&html::escape(&field), &html::escape(&name), &choices, access));
+        // What a group adds to this, which the choice here cannot take away.
+        let mut label = html::escape(&name);
+        for group in config.groups.iter().filter(|g| g.members.contains(&name)) {
+            let through = format!("@{}", group.name);
+            let right = match share {
+                Some(s) if s.rw.contains(&through) => "k.share.write",
+                Some(s) if s.ro.contains(&through) => "k.share.read",
+                _ => continue,
+            };
+            let via = ta("k.share.via", &[&group.name]);
+            label.push_str(&format!(" <small>({via}: {})</small>", t(right)));
+        }
+        fields.push_str(&select(&html::escape(&field), &label, &choices, access));
     }
     fields.push_str(&format!("<button>{}</button>", t("k.common.save")));
     html::form("/shares/save", csrf, &fields)
 }
 
 /// Who may do what, in words.
-fn rights(share: &Share) -> String {
+fn rights(config: &Config, share: &Share) -> String {
+    // A group is shown with the users it stands for.
+    let shown = |name: &String| match name.strip_prefix('@') {
+        Some(_) => format!("{name} ({})", config.members(std::slice::from_ref(name)).join(", ")),
+        None => name.clone(),
+    };
     let parts: Vec<String> = [("k.share.write", &share.rw), ("k.share.read", &share.ro)]
         .iter()
         .filter(|(_, names)| !names.is_empty())
-        .map(|(key, names)| format!("{}: {}", t(key), html::escape(&names.join(", "))))
+        .map(|(key, names)| format!("{}: {}", t(key), html::escape(&names.iter().map(shown).collect::<Vec<_>>().join(", "))))
         .collect();
     if parts.is_empty() {
         return t("k.share.nobody");
@@ -363,7 +380,7 @@ pub fn shares(state: &State, csrf: &str, notice: &str) -> Response {
                     "<tr>{}{}{}{}</tr>\n",
                     cell("k.common.name", &html::escape(&share.name)),
                     cell("k.share.volume", &format!("vol{}", share.volume)),
-                    cell("k.share.rights", &rights(share)),
+                    cell("k.share.rights", &rights(&config, share)),
                     actions("/shares/edit", &t("k.common.edit"), "/shares/delete", &share.name, csrf)
                 )
             })

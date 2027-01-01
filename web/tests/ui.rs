@@ -25,6 +25,8 @@ struct Fake(
     Arc<AtomicBool>,
     /// Set by a test: the started update gave up with this.
     Arc<Mutex<Option<String>>>,
+    /// Held by a test to let sda alone fall silent on its page.
+    Arc<Mutex<()>>,
 );
 
 impl System for Fake {
@@ -71,15 +73,18 @@ impl System for Fake {
     }
 
     fn smart(&self, disk: &str) -> String {
-        let _answering = self.2.lock().unwrap();
+        drop(self.2.lock().unwrap());
         self.0.lock().unwrap().push(format!("smart {disk}"));
+        let gate = self.6.clone();
+        let _answering = (disk == "sda").then(|| gate.lock().unwrap());
         if disk == "sdb" {
             return "smartctl 7.4\n".into();
         }
         SMART.into()
     }
 
-    fn health(&self, _disk: &str) -> Smart {
+    fn health(&self, disk: &str) -> Smart {
+        self.0.lock().unwrap().push(format!("health {disk}"));
         Smart::Failed
     }
 
@@ -1121,16 +1126,16 @@ fn every_page_is_translated() {
 }
 
 #[test]
-fn the_word_that_erases_is_the_one_of_the_language() {
+fn the_word_of_the_language_the_page_was_in_confirms() {
     let mut browser = Browser::logged_in("word", "");
     browser.language = "en";
     let page = browser.post("/storage/destroy", &[("volume", "1")]);
     assert!(page.body.contains("DELETE"), "{}", page.body);
     let token = once(&page);
-    browser.confirm("/storage/destroy", &token, "LÖSCHEN");
+    browser.confirm("/storage/destroy", &token, "delete");
     browser.state.wait();
     assert!(browser.actions().is_empty());
-    browser.confirm("/storage/destroy", &token, "DELETE");
+    browser.confirm("/storage/destroy", &token, "LÖSCHEN");
     browser.state.wait();
     assert_eq!(browser.actions().len(), 1);
 }
@@ -1382,4 +1387,47 @@ fn pages_for_a_look() {
             fs::write(directory.join(format!("{language}-{name}.html")), body).unwrap();
         }
     }
+}
+
+#[test]
+fn rights_from_a_group_are_shown_where_rights_are_chosen() {
+    let config = "[user anna]\nuid = 1000\n[user bert]\nuid = 1001\n\
+                  [group family]\nmembers = anna\n[share photos]\nrw = @family\nro = anna\n";
+    let mut browser = Browser::logged_in("via", config);
+    let form = browser.get("/shares/edit/photos").body;
+    let label = |field: &str| {
+        let before = form.split(&format!("<select name=\"{field}\">")).next().unwrap();
+        before.rsplit("<label>").next().unwrap().to_string()
+    };
+    assert!(label("user_anna").contains("über @family: lesen und schreiben"), "{form}");
+    assert!(!label("user_bert").contains("über"), "{form}");
+    let table = browser.get("/shares").body;
+    assert!(table.contains("@family (anna)"), "{table}");
+}
+
+#[test]
+fn a_silent_disk_does_not_hide_the_others() {
+    let mut browser = Browser::logged_in("one-silent", "");
+    browser.state.set_probe_limit(Duration::from_millis(50));
+    let gate = browser.calls.6.clone();
+    let silent = gate.lock().unwrap();
+    assert!(browser.get("/storage/disk/sda").body.contains("antworten nicht"));
+    assert!(browser.get("/storage/disk/sdc").body.contains("Reallocated_Sector_Ct"));
+    drop(silent);
+}
+
+/// A look at the start page must not wake sleeping disks again and again.
+#[test]
+fn the_start_page_asks_the_disks_for_their_health_only_now_and_then() {
+    let mut browser = Browser::logged_in("health", "");
+    let asked = |b: &Browser| b.calls.0.lock().unwrap().iter().filter(|c| *c == "health sda").count();
+    browser.now += Duration::from_secs(20 * 60);
+    browser.calls.0.lock().unwrap().clear();
+    browser.get("/");
+    browser.now += Duration::from_secs(60);
+    browser.get("/");
+    assert_eq!(asked(&browser), 1);
+    browser.now += Duration::from_secs(20 * 60);
+    browser.get("/");
+    assert_eq!(asked(&browser), 2);
 }

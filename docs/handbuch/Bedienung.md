@@ -117,7 +117,7 @@ Kernel und System werden zusammen mit einer Datei `ts201-<Version>.update` erset
 3. „Installieren“. **Nicht ausschalten.** Die Status-LED ist während des Schreibens rot.
 4. Nach einigen Minuten startet das Gerät neu, die LED wird grün. „Info“ zeigt die neue Version.
 
-Einstellungen, Schlüssel, Passwörter und die Daten auf den Platten bleiben. U-Boot, seine Umgebung und der Vendor-Bereich werden nie geschrieben.
+Einstellungen, Schlüssel, Passwörter und die Daten auf den Platten bleiben. Vor dem Zurückgehen auf eine Version vor 0.3.0 die Gruppen löschen und die Zeitzone auf UTC stellen: ältere Versionen kennen beides nicht und verwerfen sonst die ganze Konfiguration. U-Boot, seine Umgebung und der Vendor-Bereich werden nie geschrieben.
 
 Abgelehnt wird eine Datei, die kein Paket für das TS-201 ist, unvollständig oder beschädigt. Nicht installiert wird, solange ein Vorgang auf den Platten läuft oder eine Netzänderung unbestätigt ist, und nur, wenn das System aus dem Flash läuft. Während des Schreibens nimmt das Gerät keine Änderung mehr an; die Dateifreigaben sind beendet.
 

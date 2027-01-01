@@ -84,3 +84,8 @@ fn a_message_reads_as_english_and_travels_between_processes() {
     assert_eq!(line.to_string(), "line 3: expected: key = value");
     assert_eq!(Msg::join(vec![Msg::raw("a"), Msg::raw("b")]).to_string(), "a; b");
 }
+
+#[test]
+fn an_empty_message_travels_too() {
+    assert_eq!(Msg::decode(&Msg::join(vec![]).encode()).to_string(), "");
+}

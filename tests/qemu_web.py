@@ -269,7 +269,10 @@ def system_checks(checks: Checks, guest: Guest) -> None:
     checks.check("time zone chosen", status == 200 and re.search(r" CES?T</p>", body) is not None,
                  (status, body))
     checks.expect(guest, "date +%Z", r"^CES?T$")
-    checks.expect(guest, "logger zone-test; tail -n1 /var/log/messages; date '+%b %e %H:'", r"zone-test")
+    # A kernel line comes through a klogd that started before the zone was set:
+    # syslogd stamps it, in the zone of now.
+    checks.expect(guest, "echo zone-test >/dev/kmsg; sleep 2; grep zone-test /var/log/messages | tail -n1; "
+                  "date '+%b %e %H:'", r"(?m)^(\w{3} [ \d]\d \d\d:).*zone-test[\s\S]*^\1")
     browser.open("/system")
     status, _, body = browser.open("/system/clock", {"time": "2031-02-03 04:05"})
     checks.check("clock set", status == 200 and "2031-02-03 04:0" in body, (status, body))

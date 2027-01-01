@@ -1,6 +1,7 @@
 //! The start page: one card per section, each with a drawing of what is there
 //! now. Inline SVG: no scripts, nothing fetched from elsewhere.
 
+use std::time::Instant;
 use std::fs;
 
 use crate::apply;
@@ -119,7 +120,7 @@ fn disks(snapshot: Option<&Snapshot>) -> String {
         })
         .collect();
     let drawing = if volumes.is_empty() {
-        t("k.storage.none")
+        ring(None) + &t("k.storage.none")
     } else {
         format!("<span class=\"volumes\">{volumes}</span>")
     };
@@ -180,12 +181,12 @@ fn info(state: &State) -> String {
     card("/info", "k.nav.info", &svg(112, "wide", &shapes), &text)
 }
 
-pub fn show(state: &mut State, csrf: &str) -> Response {
+pub fn show(state: &mut State, csrf: &str, now: Instant) -> Response {
     let mut body = network::notice(state, csrf);
     // While an action runs, the disks are its own.
     let mut snapshot = None;
     if !state.jobs.busy() {
-        match storage::probe(state, true) {
+        match storage::glance(state, now) {
             Ok(found) => {
                 body.push_str(&storage::warnings(&found.found));
                 snapshot = Some(found);

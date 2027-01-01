@@ -160,7 +160,7 @@ impl Msg {
 
     /// For a pipe to another process of ours.
     pub fn encode(&self) -> String {
-        let first = &self.0[0];
+        let Some(first) = self.0.first() else { return String::new() };
         match first.key.as_str() {
             "" => self.to_string(),
             key => {

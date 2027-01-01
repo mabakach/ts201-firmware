@@ -189,3 +189,10 @@ fn a_wrong_group_is_refused() {
     }
     assert!(parse("[group empty]\n[share s]\nro = @empty\n").is_ok());
 }
+
+#[test]
+fn a_group_may_not_have_the_name_of_one_of_the_system() {
+    for name in ["users", "disk", "wheel", "audio", "www-data", "avahi"] {
+        assert!(parse(&format!("[group {name}]\n")).is_err(), "{name}");
+    }
+}

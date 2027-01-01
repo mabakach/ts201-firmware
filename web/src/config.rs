@@ -73,6 +73,13 @@ const RESERVED_USERS: [&str; 11] = [
     "root", "nas", "daemon", "bin", "sys", "sync", "mail", "www-data", "operator", "nobody",
     "sshd",
 ];
+/// Groups of the system image: a second one of the name would stand in
+/// /etc/group.
+const RESERVED_GROUPS: [&str; 26] = [
+    "adm", "audio", "avahi", "avahi-autoipd", "cdrom", "dialout", "disk", "floppy", "kmem", "lock",
+    "lp", "netdev", "plugdev", "staff", "tape", "tty", "users", "utmp", "video", "wheel", "input",
+    "kvm", "render", "sgx", "shadow", "messagebus",
+];
 /// Section names with a meaning of their own in the SMB server.
 const RESERVED_SHARES: [&str; 4] = ["root", "nas", "global", "homes"];
 const NTP_DEFAULT: &str = "pool.ntp.org";
@@ -225,7 +232,8 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
                     Section::User
                 }
                 Some(("group", name)) => {
-                    if !valid_name(name) || RESERVED_USERS.contains(&name) {
+                    let reserved = RESERVED_USERS.contains(&name) || RESERVED_GROUPS.contains(&name);
+                    if !valid_name(name) || reserved {
                         wrong("k.config.group_name", &[name]);
                     } else if config.groups.iter().any(|g| g.name == name) {
                         wrong("k.config.group_twice", &[name]);

@@ -1,0 +1,3 @@
+# syslogd stamps every line itself: a sender that started earlier, klogd or a
+# daemon, would keep the time zone it started with.
+SYSLOGD_ARGS="-t"

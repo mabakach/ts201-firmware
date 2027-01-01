@@ -284,7 +284,7 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
         return redirect("/login");
     };
     match (request.method.as_str(), request.path.as_str()) {
-        ("GET", "/") => overview::show(state, &csrf),
+        ("GET", "/") => overview::show(state, &csrf, now),
         ("GET", "/info") => info::show(state),
         ("POST", "/logout") => auth::logout(state, request),
         ("GET", "/network") => network::show(state, &csrf),
