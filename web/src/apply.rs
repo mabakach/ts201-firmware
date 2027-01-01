@@ -14,6 +14,8 @@ use crate::i18n::Msg;
 
 /// The account all file access uses.
 const NAS_UID: u32 = 500;
+/// The groups of the configuration get numbers above those of the users.
+const GROUP_GIDS: usize = 60001;
 const ROOT_LINE: &str = "root:x:0:0:root:/root:/bin/sh\n";
 
 struct Output {
@@ -89,8 +91,9 @@ fn smb_conf(config: &Config, root: &Path, warnings: &mut Vec<Msg>) -> Result<Str
     let mounts = fs::read_to_string(root.join("proc/mounts")).unwrap_or_default();
     for share in &config.shares {
         let name = &share.name;
-        let mut users = share.rw.clone();
-        users.extend(share.ro.iter().filter(|u| !share.rw.contains(u)).cloned());
+        let writers = config.members(&share.rw);
+        let mut users = writers.clone();
+        users.extend(config.members(&share.ro).into_iter().filter(|u| !writers.contains(u)));
         // An empty list of valid users would let every account in.
         if users.is_empty() {
             warnings.push(Msg::new("k.share.skipped_users", &[name]));
@@ -118,7 +121,7 @@ fn smb_conf(config: &Config, root: &Path, warnings: &mut Vec<Msg>) -> Result<Str
              \tforce user = nas\n\
              \tforce group = nas\n",
             users.join(", "),
-            share.rw.join(", "),
+            writers.join(", "),
         ));
     }
     Ok(text)
@@ -213,6 +216,11 @@ fn outputs(config: &Config, root: &Path) -> Result<(Vec<Output>, Vec<Msg>), Stri
     for user in &config.users {
         passwd.push_str(&format!("{0}:x:{1}:{1}::/dev/null:/bin/false\n", user.name, user.uid));
         group.push_str(&format!("{}:x:{}:\n", user.name, user.uid));
+    }
+
+    for (number, members) in config.groups.iter().enumerate() {
+        let gid = GROUP_GIDS + number;
+        group.push_str(&format!("{}:x:{gid}:{}\n", members.name, members.members.join(",")));
     }
 
     let mut keys: String = config.ssh.keys.iter().map(|key| format!("{key}\n")).collect();

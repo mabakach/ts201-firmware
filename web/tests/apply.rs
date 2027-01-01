@@ -221,3 +221,25 @@ fn two_writers_of_one_file_do_not_disturb_each_other() {
         thread.join().unwrap();
     }
 }
+
+#[test]
+fn a_group_stands_for_its_members_and_writing_wins() {
+    let root = std::env::temp_dir().join(format!("ts201-apply-{}-groups", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("proc")).unwrap();
+    std::fs::write(root.join("proc/mounts"), "/dev/md1 /data/vol1 ext4 rw 0 0\n").unwrap();
+    let file = root.join("ts201.conf");
+    std::fs::write(&file, "[user anna]\nuid = 1000\n[user bert]\nuid = 1001\n[user carl]\nuid = 1002\n\
+                           [group family]\nmembers = anna bert\n[group guests]\nmembers = bert carl\n\
+                           [group none]\n\
+                           [share photos]\nrw = @family\nro = @guests anna\n[share empty]\nrw = @none\n").unwrap();
+    let warnings = apply(&file, &root).unwrap();
+    let smb = std::fs::read_to_string(root.join("run/ts201/ksmbd.conf")).unwrap();
+    assert!(smb.contains("valid users = anna, bert, carl\n"), "{smb}");
+    assert!(smb.contains("write list = anna, bert\n"), "{smb}");
+    assert!(!smb.contains("[empty]") && !smb.contains('@'), "{smb}");
+    assert!(warnings.iter().any(|w| w.to_string().contains("empty")), "{warnings:?}");
+    let group = std::fs::read_to_string(root.join("run/ts201/group")).unwrap();
+    assert!(group.contains("family:x:60001:anna,bert\n"), "{group}");
+    assert!(group.contains("guests:x:60002:bert,carl\n"), "{group}");
+}

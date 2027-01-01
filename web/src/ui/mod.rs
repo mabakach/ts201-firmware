@@ -331,6 +331,11 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
         ("POST", "/storage/create" | "/storage/replace" | "/storage/destroy") => {
             storage::submit(state, request, &csrf)
         }
+        ("GET", "/groups/new") => shares::edit_group(state, None, &csrf, ""),
+        ("GET", path) if path.starts_with("/groups/edit/") => {
+            shares::edit_group(state, Some(&path["/groups/edit/".len()..]), &csrf, "")
+        }
+        ("POST", "/groups/save" | "/groups/delete") => shares::submit_group(state, request, &csrf),
         ("GET", "/shares") => shares::shares(state, &csrf, ""),
         ("GET", "/shares/new") => shares::edit_share(state, None, &csrf, ""),
         ("GET", path) if path.starts_with("/shares/edit/") => {

@@ -44,6 +44,8 @@ pub fn page(title: &str, body: &str) -> String {
 /// The section a path belongs to; "/" for everything else.
 pub fn section(path: &str) -> &'static str {
     let first = path.split('/').nth(1).unwrap_or_default();
+    // The groups are on the page of the users.
+    let first = if first == "groups" { "users" } else { first };
     SECTIONS.iter().map(|s| s.0).find(|s| &s[1..] == first).unwrap_or("/")
 }
 

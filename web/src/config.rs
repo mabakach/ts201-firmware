@@ -13,6 +13,7 @@ pub struct Config {
     /// Time servers.
     pub ntp: Vec<String>,
     pub users: Vec<User>,
+    pub groups: Vec<Group>,
     pub shares: Vec<Share>,
 }
 
@@ -41,6 +42,13 @@ pub struct Ssh {
 pub struct User {
     pub name: String,
     pub uid: u32,
+}
+
+/// Users named together; in the rights of a share it is written "@name".
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    pub name: String,
+    pub members: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -78,6 +86,7 @@ enum Section {
     Ssh,
     Time,
     User,
+    Group,
     Share,
     Unknown,
 }
@@ -142,6 +151,28 @@ fn names(list: &str) -> Vec<String> {
     list.split([' ', ',', '\t']).filter(|w| !w.is_empty()).map(String::from).collect()
 }
 
+impl Config {
+    /// The users a list of rights means: groups replaced by their members, each
+    /// user once.
+    pub fn members(&self, list: &[String]) -> Vec<String> {
+        let mut users: Vec<String> = Vec::new();
+        for name in list {
+            let named = match name.strip_prefix('@') {
+                Some(group) => {
+                    self.groups.iter().find(|g| g.name == group).map_or(&[][..], |g| &g.members)
+                }
+                None => std::slice::from_ref(name),
+            };
+            for user in named {
+                if !users.contains(user) {
+                    users.push(user.clone());
+                }
+            }
+        }
+        users
+    }
+}
+
 pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
     let mut config = Config {
         hostname: "ts201".into(),
@@ -149,6 +180,7 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
         ssh: Ssh { enabled: true, keys: Vec::new() },
         ntp: Vec::new(),
         users: Vec::new(),
+        groups: Vec::new(),
         shares: Vec::new(),
     };
     let mut errors = Vec::new();
@@ -157,6 +189,9 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
     let mut user_lines: Vec<(usize, bool)> = Vec::new();
     // Names used in rw and ro, checked once all users are known.
     let mut mentions: Vec<(usize, String)> = Vec::new();
+    // Members of groups, checked the same way, and the lines of the groups.
+    let mut members: Vec<(usize, String)> = Vec::new();
+    let mut group_lines: Vec<usize> = Vec::new();
     let mut section = Section::Top;
 
     for (number, raw) in text.lines().enumerate() {
@@ -183,6 +218,16 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
                     config.users.push(User { name: name.into(), uid: 0 });
                     user_lines.push((number, false));
                     Section::User
+                }
+                Some(("group", name)) => {
+                    if !valid_name(name) || RESERVED_USERS.contains(&name) {
+                        wrong("k.config.group_name", &[name]);
+                    } else if config.groups.iter().any(|g| g.name == name) {
+                        wrong("k.config.group_twice", &[name]);
+                    }
+                    config.groups.push(Group { name: name.into(), members: vec![] });
+                    group_lines.push(number);
+                    Section::Group
                 }
                 Some(("share", name)) => {
                     if !valid_name(name) || RESERVED_SHARES.contains(&name) {
@@ -274,6 +319,11 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
                     None => wrong("k.config.uid", &[]),
                 }
             }
+            (Section::Group, "members") => {
+                let list = names(value);
+                members.extend(list.iter().map(|name| (number, name.clone())));
+                config.groups.last_mut().expect("in a group section").members = list;
+            }
             (Section::Share, "volume") => {
                 let share = config.shares.last_mut().expect("in a share section");
                 match value {
@@ -301,9 +351,27 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
             errors.push(Error { line, message: Msg::new("k.config.no_uid", &[&user.name]) });
         }
     }
-    for (line, name) in mentions {
-        if !config.users.iter().any(|u| u.name == name) {
+    let user = |name: &str| config.users.iter().any(|u| u.name == name);
+    // Every user has a group of the same name in the system.
+    for (group, line) in config.groups.iter().zip(group_lines) {
+        if user(&group.name) {
+            errors.push(Error { line, message: Msg::new("k.config.group_user", &[&group.name]) });
+        }
+    }
+    for (line, name) in members {
+        if !user(&name) {
             errors.push(Error { line, message: Msg::new("k.config.unknown_user", &[&name]) });
+        }
+    }
+    for (line, name) in mentions {
+        match name.strip_prefix('@') {
+            Some(group) if !config.groups.iter().any(|g| g.name == group) => {
+                errors.push(Error { line, message: Msg::new("k.config.unknown_group", &[group]) });
+            }
+            None if !user(&name) => {
+                errors.push(Error { line, message: Msg::new("k.config.unknown_user", &[&name]) });
+            }
+            _ => {}
         }
     }
     let is_static = matches!(network.mode, Some((true, _)));
@@ -373,6 +441,12 @@ pub fn serialize(config: &Config) -> String {
     for user in &config.users {
         lines.push(format!("[user {}]", user.name));
         lines.push(format!("uid = {}", user.uid));
+    }
+    for group in &config.groups {
+        lines.push(format!("[group {}]", group.name));
+        if !group.members.is_empty() {
+            lines.push(format!("members = {}", group.members.join(" ")));
+        }
     }
     for share in &config.shares {
         lines.push(format!("[share {}]", share.name));

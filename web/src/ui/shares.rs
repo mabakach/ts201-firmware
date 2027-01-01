@@ -1,7 +1,7 @@
-//! Users of the file shares and the shares.
+//! Users and groups of the file shares, and the shares.
 
 use crate::apply;
-use crate::config::{valid_name, Config, Share, User};
+use crate::config::{valid_name, Config, Group, Share, User};
 use crate::http::{Request, Response};
 use crate::i18n::{t, ta, Msg};
 
@@ -106,6 +106,21 @@ pub fn users(state: &State, csrf: &str, notice: &str) -> Response {
             .collect();
         body.push_str(&table(&["k.common.name"], &rows));
         body.push_str(&new_button("/users/new", "k.user.new"));
+        body.push_str(&format!("<h2>{}</h2>\n", t("k.group.title")));
+        let rows: String = config
+            .groups
+            .iter()
+            .map(|group| {
+                format!(
+                    "<tr>{}{}{}</tr>\n",
+                    cell("k.common.name", &html::escape(&group.name)),
+                    cell("k.group.members", &html::escape(&group.members.join(", "))),
+                    actions("/groups/edit", &t("k.common.edit"), "/groups/delete", &group.name, csrf)
+                )
+            })
+            .collect();
+        body.push_str(&table(&["k.common.name", "k.group.members"], &rows));
+        body.push_str(&new_button("/groups/new", "k.group.new"));
     }
     page(200, &t("k.nav.users"), &body)
 }
@@ -172,6 +187,9 @@ fn delete_user(state: &mut State, request: &Request) -> Result<Vec<Msg>, Msg> {
     let name = request.field("name");
     change(state, |config| {
         config.users.retain(|u| u.name != name);
+        for group in &mut config.groups {
+            group.members.retain(|u| u != name);
+        }
         for share in &mut config.shares {
             share.rw.retain(|u| u != name);
             share.ro.retain(|u| u != name);
@@ -206,6 +224,88 @@ pub fn submit_user(state: &mut State, request: &Request, csrf: &str) -> Response
     }
 }
 
+fn group_form(config: &Config, group: Option<&Group>, csrf: &str) -> String {
+    let mut fields = match group {
+        Some(group) => hidden(&group.name),
+        // "new" keeps the form of a new group from replacing an old one.
+        None => format!(
+            "<input type=\"hidden\" name=\"new\" value=\"yes\">\n\
+             <label>{} <input name=\"name\" autocapitalize=\"none\" required></label>\n",
+            t("k.common.name")
+        ),
+    };
+    for user in &config.users {
+        let name = html::escape(&user.name);
+        let checked = if group.is_some_and(|g| g.members.contains(&user.name)) { " checked" } else { "" };
+        fields.push_str(&format!(
+            "<label class=\"check\"><input type=\"checkbox\" name=\"member_{name}\"{checked}> {name}</label>\n"));
+    }
+    fields.push_str(&format!("<button>{}</button>", t("k.common.save")));
+    html::form("/groups/save", csrf, &fields)
+}
+
+/// The form of a new group, or of the one of this name.
+pub fn edit_group(state: &State, name: Option<&str>, csrf: &str, notice: &str) -> Response {
+    let config = match apply::load(&state.config) {
+        Ok(config) => config,
+        Err(errors) => return users(state, csrf, &html::message(&Msg::join(errors))),
+    };
+    match name {
+        None => form_page(&t("k.group.new"), notice, &group_form(&config, None, csrf), "/users"),
+        Some(name) => match config.groups.iter().find(|g| g.name == name) {
+            Some(group) => form_page(&ta("k.group.titled", &[name]), notice,
+                                     &group_form(&config, Some(group), csrf), "/users"),
+            None => missing(),
+        },
+    }
+}
+
+fn save_group(state: &mut State, request: &Request) -> Result<Vec<Msg>, Msg> {
+    let name = checked(request.field("name"))?;
+    let new = request.field("new") == "yes";
+    change(state, |config| {
+        let members = config
+            .users
+            .iter()
+            .filter(|u| !request.field(&format!("member_{}", u.name)).is_empty())
+            .map(|u| u.name.clone())
+            .collect();
+        let group = Group { name: name.clone(), members };
+        match config.groups.iter_mut().find(|g| g.name == name) {
+            Some(_) if new => return Err(Msg::new("k.config.group_twice", &[&name])),
+            Some(existing) => *existing = group,
+            None => config.groups.push(group),
+        }
+        Ok(())
+    })
+}
+
+pub fn submit_group(state: &mut State, request: &Request, csrf: &str) -> Response {
+    let name = request.field("name");
+    if request.path == "/groups/save" {
+        return match save_group(state, request) {
+            Err(error) => {
+                let edited = (request.field("new") != "yes").then_some(name);
+                edit_group(state, edited, csrf, &html::message(&error))
+            }
+            done => users(state, csrf, &notices(done)),
+        };
+    }
+    if request.field("sure") != "yes" {
+        return ask("/groups/delete", ta("k.group.ask_delete", &[name]), name, csrf, "/users");
+    }
+    let member = format!("@{name}");
+    let done = change(state, |config| {
+        config.groups.retain(|g| g.name != name);
+        for share in &mut config.shares {
+            share.rw.retain(|u| *u != member);
+            share.ro.retain(|u| *u != member);
+        }
+        Ok(())
+    });
+    users(state, csrf, &notices(done))
+}
+
 fn share_form(config: &Config, share: Option<&Share>, csrf: &str) -> String {
     let name = match share {
         Some(share) => hidden(&share.name),
@@ -224,15 +324,16 @@ fn share_form(config: &Config, share: Option<&Share>, csrf: &str) -> String {
     let volume = share.map_or(1, |s| s.volume).to_string();
     let volumes = [("1", "vol1".into()), ("2", "vol2".into())];
     let mut fields = name + &select("volume", &t("k.share.volume"), &volumes, &volume);
-    for user in &config.users {
+    let users = config.users.iter().map(|u| (format!("user_{}", u.name), u.name.clone()));
+    let groups = config.groups.iter().map(|g| (format!("group_{}", g.name), format!("@{}", g.name)));
+    for (field, name) in users.chain(groups) {
         let access = match share {
-            Some(s) if s.rw.contains(&user.name) => "rw",
-            Some(s) if s.ro.contains(&user.name) => "ro",
+            Some(s) if s.rw.contains(&name) => "rw",
+            Some(s) if s.ro.contains(&name) => "ro",
             _ => "-",
         };
         let choices = [("-", t("k.share.none")), ("ro", t("k.share.read")), ("rw", t("k.share.write"))];
-        fields.push_str(&select(
-            &format!("user_{}", html::escape(&user.name)), &html::escape(&user.name), &choices, access));
+        fields.push_str(&select(&html::escape(&field), &html::escape(&name), &choices, access));
     }
     fields.push_str(&format!("<button>{}</button>", t("k.common.save")));
     html::form("/shares/save", csrf, &fields)
@@ -298,11 +399,13 @@ fn save_share(state: &mut State, request: &Request) -> Result<Vec<Msg>, Msg> {
     };
     change(state, |config| {
         let users = |access: &str| {
-            config
-                .users
-                .iter()
-                .filter(|u| request.field(&format!("user_{}", u.name)) == access)
-                .map(|u| u.name.clone())
+            let users = config.users.iter().map(|u| (format!("user_{}", u.name), u.name.clone()));
+            let groups =
+                config.groups.iter().map(|g| (format!("group_{}", g.name), format!("@{}", g.name)));
+            users
+                .chain(groups)
+                .filter(|(field, _)| request.field(field) == access)
+                .map(|(_, name)| name)
                 .collect()
         };
         let share = Share { name: name.clone(), volume, rw: users("rw"), ro: users("ro") };

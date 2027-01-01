@@ -1175,3 +1175,36 @@ fn a_row_is_not_deleted_by_one_click() {
     browser.post("/shares/delete", &[("name", "docs"), ("sure", "yes")]);
     assert_eq!(browser.config().shares.len(), 1);
 }
+
+#[test]
+fn groups_are_made_given_rights_and_removed() {
+    let mut browser = Browser::logged_in("groups", PEOPLE);
+    assert!(browser.get("/users").body.contains("href=\"/groups/new\""));
+    let form = browser.get("/groups/new").body;
+    assert!(form.contains("name=\"member_anna\"") && form.contains("action=\"/groups/save\""), "{form}");
+    assert!(form.contains("<a href=\"/users\" aria-current=\"page\">"), "{form}");
+    browser.post("/groups/save", &[("name", "family"), ("new", "yes"), ("member_anna", "on"), ("member_carl", "on")]);
+    assert_eq!(browser.config().groups[0].members, ["carl", "anna"]);
+    let users = browser.get("/users").body;
+    assert!(users.contains("href=\"/groups/edit/family\"") && users.contains("carl, anna"), "{users}");
+
+    assert!(browser.get("/shares/edit/docs").body.contains("name=\"group_family\""));
+    browser.post("/shares/save", &[("name", "docs"), ("volume", "2"), ("group_family", "rw")]);
+    assert_eq!(browser.config().shares[1].rw, ["@family"]);
+    assert!(browser.get("/shares").body.contains("@family"));
+
+    // A second "new" of the same name must not replace the members.
+    let body = browser.post("/groups/save", &[("name", "family"), ("new", "yes")]).body;
+    assert!(body.contains("role=\"alert\""), "{body}");
+    assert_eq!(browser.config().groups[0].members.len(), 2);
+    let body = browser.post("/groups/save", &[("name", "anna"), ("new", "yes")]).body;
+    assert!(body.contains("role=\"alert\""), "{body}");
+
+    browser.post("/users/delete", &[("name", "carl"), ("sure", "yes")]);
+    assert_eq!(browser.config().groups[0].members, ["anna"]);
+    assert!(browser.post("/groups/delete", &[("name", "family")]).body.contains("name=\"sure\""));
+    browser.post("/groups/delete", &[("name", "family"), ("sure", "yes")]);
+    let config = browser.config();
+    assert!(config.groups.is_empty() && config.shares[1].rw.is_empty());
+    assert_eq!(browser.get("/groups/edit/family").status, 404);
+}

@@ -160,3 +160,32 @@ fn time_servers_are_read_and_written_back() {
         assert!(parse(&format!("[time]\nserver = {server}\n")).is_err(), "{server}");
     }
 }
+
+const GROUPS: &str = "[user anna]\nuid = 1000\n[user bert]\nuid = 1001\n\
+                      [share photos]\nrw = @family\nro = bert\n[group family]\nmembers = anna bert\n";
+
+#[test]
+fn groups_are_read_and_written() {
+    let config = parse(GROUPS).unwrap();
+    assert_eq!(config.groups[0].name, "family");
+    assert_eq!(config.groups[0].members, ["anna", "bert"]);
+    assert_eq!(config.shares[0].rw, ["@family"]);
+    assert_eq!(parse(&serialize(&config)).unwrap(), config);
+}
+
+#[test]
+fn a_wrong_group_is_refused() {
+    for text in [
+        "[group Family]\n",
+        "[group root]\n",
+        "[group a]\n[group a]\n",
+        "[user a]\nuid = 1000\n[group a]\n",
+        "[group a]\nmembers = nobody_here\n",
+        "[share s]\nrw = @none\n",
+        "[group a]\nuid = 1\n",
+        "[group a]\n[group b]\nmembers = @a\n",
+    ] {
+        assert!(parse(text).is_err(), "{text:?}");
+    }
+    assert!(parse("[group empty]\n[share s]\nro = @empty\n").is_ok());
+}

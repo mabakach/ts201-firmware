@@ -20,9 +20,12 @@ key = ssh-ed25519 AAAA... marc
 [user anna]
 uid = 1000
 
+[group familie]
+members = anna
+
 [share photos]
 volume = 1
-rw = anna
+rw = @familie
 ```
 
 | Abschnitt | Schlüssel | Werte | Vorgabe |
@@ -37,7 +40,8 @@ rw = anna
 | `[time]` | `server` | Zeitserver (Name oder Adresse), mehrfach möglich | `pool.ntp.org` |
 | `[user NAME]` | `uid` | 1000 bis 60000, eindeutig, nötig | |
 | `[share NAME]` | `volume` | `1`, `2` | `1` |
-| | `rw`, `ro` | Namen vorhandener Benutzer | niemand |
+| | `rw`, `ro` | Namen vorhandener Benutzer, `@name` für eine Gruppe | niemand |
+| `[group NAME]` | `members` | Namen vorhandener Benutzer | keine |
 
 Bei `mode = dhcp` gelten `address`, `gateway` und `dns` nur, solange kein
 DHCP-Server antwortet. Fehlen sie, gelten die Werte des Images
@@ -47,5 +51,8 @@ Namen von Benutzern und Freigaben: Kleinbuchstabe, dann Kleinbuchstaben,
 Ziffern, `_` oder `-`, höchstens 32 Zeichen. Gesperrt sind die Konten des
 Systems (`root`, `nas`, `nobody` und weitere) und die Freigabenamen `root`,
 `nas`, `global`, `homes`.
+
+Eine Gruppe darf nicht wie ein Benutzer heissen. Rechte eines Benutzers und
+seiner Gruppen addieren sich: Schreiben gewinnt vor Lesen.
 
 Passwörter stehen nicht in dieser Datei.

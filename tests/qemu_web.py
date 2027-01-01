@@ -187,6 +187,22 @@ def share_checks(checks: Checks, guest: Guest) -> None:
         done = smb("put f; get f got")
     checks.check("anna writes and reads over SMB", done.startswith("rc=0"), done)
 
+    # The same rights through a group instead of her own name.
+    browser.open("/groups/new")
+    status, _, body = browser.open("/groups/save", {"name": "family", "new": "yes", "member_anna": "on"})
+    checks.check("group added", status == 200 and "family" in body, (status, body))
+    browser.open("/shares/edit/photos")
+    status, _, body = browser.open(
+        "/shares/save", {"name": "photos", "volume": "1", "group_family": "rw"})
+    checks.check("share given to the group", status == 200 and "@family" in body, (status, body))
+    checks.expect(guest, "grep '^family:' /etc/group", r"^family:x:60001:anna$")
+    deadline = time.monotonic() + 30
+    done = smb("put f; get f got")
+    while "CONNECTION_RESET" in done and time.monotonic() < deadline:
+        time.sleep(2)
+        done = smb("put f; get f got")
+    checks.check("anna writes and reads as a member of the group", done.startswith("rc=0"), done)
+
 
 def confirmed(browser: Browser, path: str, fields: dict) -> int:
     """Send a destroying action and type the word; the status of the answer."""
