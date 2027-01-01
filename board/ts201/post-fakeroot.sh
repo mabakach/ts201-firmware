@@ -7,6 +7,9 @@ for file in passwd group; do
     ln -s "/run/ts201/$file" "$1/etc/$file"
 done
 
+# The time zone is a setting, too.
+ln -sfn /run/ts201/localtime "$1/etc/localtime"
+
 # Which services avahi announces changes with the configuration.
 rm -rf "$1/etc/avahi/services"
 ln -s /run/ts201/avahi-services "$1/etc/avahi/services"

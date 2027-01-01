@@ -4,6 +4,7 @@
 use std::net::Ipv4Addr;
 
 use crate::i18n::Msg;
+use crate::timezone;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -12,6 +13,8 @@ pub struct Config {
     pub ssh: Ssh,
     /// Time servers.
     pub ntp: Vec<String>,
+    /// A zone of timezone::ZONES.
+    pub zone: String,
     pub users: Vec<User>,
     pub groups: Vec<Group>,
     pub shares: Vec<Share>,
@@ -73,6 +76,7 @@ const RESERVED_USERS: [&str; 11] = [
 /// Section names with a meaning of their own in the SMB server.
 const RESERVED_SHARES: [&str; 4] = ["root", "nas", "global", "homes"];
 const NTP_DEFAULT: &str = "pool.ntp.org";
+const UTC: &str = "UTC";
 const UIDS: std::ops::RangeInclusive<u32> = 1000..=60000;
 /// Set when the image is built (local/network.conf), checked by build.rs.
 const FALLBACK_ADDRESS: Option<&str> = option_env!("TS201_FALLBACK_ADDRESS");
@@ -179,6 +183,7 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
         network: Network::Dhcp { fallback: default_address() },
         ssh: Ssh { enabled: true, keys: Vec::new() },
         ntp: Vec::new(),
+        zone: UTC.into(),
         users: Vec::new(),
         groups: Vec::new(),
         shares: Vec::new(),
@@ -305,6 +310,12 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
                     wrong("k.config.server", &[]);
                 }
                 config.ntp.push(value.into());
+            }
+            (Section::Time, "zone") => {
+                if timezone::rule(value).is_none() {
+                    wrong("k.config.zone", &[value]);
+                }
+                config.zone = value.into();
             }
             (Section::User, "uid") => {
                 let index = config.users.len() - 1;
@@ -434,9 +445,14 @@ pub fn serialize(config: &Config) -> String {
     lines.push("[ssh]".into());
     lines.push(format!("enabled = {}", if config.ssh.enabled { "yes" } else { "no" }));
     lines.extend(config.ssh.keys.iter().map(|key| format!("key = {key}")));
-    if config.ntp != [NTP_DEFAULT] {
+    if config.ntp != [NTP_DEFAULT] || config.zone != UTC {
         lines.push("[time]".into());
-        lines.extend(config.ntp.iter().map(|server| format!("server = {server}")));
+        if config.zone != UTC {
+            lines.push(format!("zone = {}", config.zone));
+        }
+        if config.ntp != [NTP_DEFAULT] {
+            lines.extend(config.ntp.iter().map(|server| format!("server = {server}")));
+        }
     }
     for user in &config.users {
         lines.push(format!("[user {}]", user.name));

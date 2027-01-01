@@ -40,9 +40,9 @@ pub trait System: Send + Sync {
     fn smart(&self, disk: &str) -> String;
     /// Used and total space of a mounted volume, as text, and used in percent.
     fn usage(&self, volume: u8) -> Option<(String, String, u8)>;
-    /// The time in UTC, as "2026-01-02 03:04".
+    /// The local time with the name of the zone, as "2026-01-02 03:04 CET".
     fn now(&self) -> String;
-    /// Set the clock; the time has the form of now().
+    /// Set the clock to a local time, as "2026-01-02 03:04".
     fn set_time(&self, time: &str) -> Result<(), Msg>;
     /// Restart or power off, a moment after the answer has left.
     fn power(&self, reboot: bool) -> Result<(), Msg>;

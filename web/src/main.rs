@@ -194,12 +194,12 @@ struct Device {
 }
 impl ui::System for Device {
     fn now(&self) -> String {
-        let out = Command::new("date").args(["-u", "+%Y-%m-%d %H:%M"]).output();
+        let out = Command::new("date").arg("+%Y-%m-%d %H:%M %Z").output();
         out.map_or_else(|_| "?".into(), |o| String::from_utf8_lossy(&o.stdout).trim().into())
     }
 
     fn set_time(&self, time: &str) -> Result<(), Msg> {
-        let done = Command::new("date").args(["-u", "-s", time]).stdout(Stdio::null()).status();
+        let done = Command::new("date").args(["-s", time]).stdout(Stdio::null()).status();
         if !done.is_ok_and(|s| s.success()) {
             return Err(Msg::new("k.system.no_such_time", &[]));
         }

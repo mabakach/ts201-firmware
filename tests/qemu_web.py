@@ -264,9 +264,17 @@ def system_checks(checks: Checks, guest: Guest) -> None:
         checks.check("the key from the page may log in", done.stdout.strip() == "in",
                      done.stderr)
     browser.open("/system")
+    status, _, body = browser.open("/system/time",
+                                   {"zone": "Europe/Zurich", "servers": "pool.ntp.org"})
+    checks.check("time zone chosen", status == 200 and re.search(r" CES?T</p>", body) is not None,
+                 (status, body))
+    checks.expect(guest, "date +%Z", r"^CES?T$")
+    checks.expect(guest, "logger zone-test; tail -n1 /var/log/messages; date '+%b %e %H:'", r"zone-test")
+    browser.open("/system")
     status, _, body = browser.open("/system/clock", {"time": "2031-02-03 04:05"})
     checks.check("clock set", status == 200 and "2031-02-03 04:0" in body, (status, body))
-    checks.expect(guest, "date -u +%Y", r"^2031$")
+    # By hand is local time: 04:05 in Zurich is 03:05 UTC.
+    checks.expect(guest, "date -u '+%Y %H'", r"^2031 03$")
     # A clock that jumps, here or by NTP on a device with an unset clock, must
     # not stop the web server: lighttpd restarts itself then, and as www-data
     # it cannot come back.

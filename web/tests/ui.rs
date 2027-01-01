@@ -1273,3 +1273,15 @@ fn a_disk_without_values_or_answer_does_no_harm() {
     assert!(browser.get("/storage/disk/sda").body.contains("antworten nicht"));
     drop(silent);
 }
+
+#[test]
+fn the_time_zone_is_chosen_on_the_system_page() {
+    let mut browser = Browser::logged_in("zone", PEOPLE);
+    assert!(browser.get("/system").body.contains("<option selected>UTC</option>"));
+    browser.post("/system/time", &[("zone", "Europe/Zurich"), ("servers", "pool.ntp.org")]);
+    assert_eq!(browser.config().zone, "Europe/Zurich");
+    assert!(browser.get("/system").body.contains("<option selected>Europe/Zurich</option>"));
+    let body = browser.post("/system/time", &[("zone", "Mars/Base"), ("servers", "pool.ntp.org")]).body;
+    assert!(body.contains("role=\"alert\""), "{body}");
+    assert_eq!(browser.config().zone, "Europe/Zurich");
+}

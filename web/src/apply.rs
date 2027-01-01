@@ -11,6 +11,7 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::config::{self, Address, Config, Network};
 use crate::i18n::Msg;
+use crate::timezone;
 
 /// The account all file access uses.
 const NAS_UID: u32 = 500;
@@ -26,6 +27,10 @@ struct Output {
 
 /// Replace a file as a whole: whoever reads it sees the old or the new one.
 pub fn replace_file(path: &Path, mode: u32, content: &str) -> Result<(), String> {
+    replace_bytes(path, mode, content.as_bytes())
+}
+
+fn replace_bytes(path: &Path, mode: u32, content: &[u8]) -> Result<(), String> {
     let text = |e: std::io::Error| format!("{}: {e}", path.display());
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -40,7 +45,7 @@ pub fn replace_file(path: &Path, mode: u32, content: &str) -> Result<(), String>
         .open(&temporary)
         .map_err(text)?;
     let written = file
-        .write_all(content.as_bytes())
+        .write_all(content)
         .and_then(|()| file.set_permissions(fs::Permissions::from_mode(mode)))
         .and_then(|()| file.sync_all())
         .and_then(|()| fs::rename(&temporary, path));
@@ -261,6 +266,9 @@ fn write_all(config: &Config, root: &Path, outputs: &[Output]) -> Result<(), Str
     for output in outputs {
         replace_file(&directory.join(output.name), output.mode, &output.content)?;
     }
+    // /etc/localtime points here.
+    let rule = timezone::rule(&config.zone).expect("checked by the parser");
+    replace_bytes(&directory.join("localtime"), 0o644, &timezone::tzif(rule))?;
     let fallback = directory.join("fallback");
     if matches!(config.network, Network::Static(_)) && fallback.exists() {
         fs::remove_file(&fallback).map_err(|e| e.to_string())?;

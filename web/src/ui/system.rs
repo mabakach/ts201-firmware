@@ -6,6 +6,7 @@ use crate::apply;
 use crate::config::valid_key;
 use crate::http::{Request, Response};
 use crate::i18n::{t, ta, Msg};
+use crate::timezone;
 
 use super::{auth, html, page, shares, update, State};
 
@@ -24,10 +25,19 @@ pub fn show(state: &State, csrf: &str, notice: &str) -> Response {
             t("k.common.save")
         )));
         body.push_str(&format!("</div><h2>{}</h2>\n<div class=\"panel\">", t("k.system.time")));
-        body.push_str(&format!("<p>{}</p>\n", ta("k.system.now", &[&format!("{} UTC", state.system.now())])));
+        body.push_str(&format!("<p>{}</p>\n", ta("k.system.now", &[&state.system.now()])));
+        let zones: String = timezone::ZONES
+            .iter()
+            .map(|(zone, _)| {
+                let selected = if *zone == config.zone { " selected" } else { "" };
+                format!("<option{selected}>{zone}</option>")
+            })
+            .collect();
         body.push_str(&html::form("/system/time", csrf, &format!(
-            "<label>{} <input name=\"servers\" value=\"{}\"></label> \
+            "<label>{} <select name=\"zone\">{zones}</select></label>\n\
+             <label>{} <input name=\"servers\" value=\"{}\"></label> \
              <button>{}</button>",
+            t("k.system.zone"),
             t("k.system.servers"),
             html::escape(&config.ntp.join(" ")),
             t("k.common.save")
@@ -78,8 +88,15 @@ fn ssh(state: &mut State, request: &Request) -> Result<(), Msg> {
 
 fn time(state: &mut State, request: &Request) -> Result<(), Msg> {
     let servers: Vec<String> = request.field("servers").split_whitespace().map(String::from).collect();
+    let zone = request.field("zone").to_string();
+    if !zone.is_empty() && timezone::rule(&zone).is_none() {
+        return Err(Msg::new("k.config.zone", &[&zone]));
+    }
     // save() checks each name like a line of the file.
     shares::change(state, |config| {
+        if !zone.is_empty() {
+            config.zone = zone;
+        }
         config.ntp = servers;
         Ok(())
     })
