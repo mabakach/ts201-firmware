@@ -4,28 +4,30 @@
 use std::fs;
 
 use crate::http::Response;
+use crate::i18n::t;
 
 use super::{html, page, State};
 
 const PROJECT: &str = "https://github.com/mabakach/ts201-firmware";
 
-/// The packages with a name and a purpose of their own, in the order shown.
+/// The packages with a name and a purpose of their own, in the order shown. A
+/// name that starts with "k." is a key of the language files.
 const KNOWN: [(&str, &str, &str); 15] = [
-    ("linux", "Linux-Kernel", "Betriebssystem, SMB-Server"),
-    ("buildroot", "Buildroot", "Bausystem"),
-    ("glibc", "glibc", "C-Bibliothek"),
-    ("busybox", "BusyBox", "Grundwerkzeuge, Zeitabgleich"),
-    ("dropbear", "Dropbear", "SSH"),
-    ("ksmbd-tools", "ksmbd-tools", "Dateifreigaben"),
-    ("avahi", "avahi", "Name im Netz (mDNS)"),
-    ("lighttpd", "lighttpd", "HTTPS"),
-    ("libopenssl", "OpenSSL", "Verschlüsselung"),
-    ("mdadm", "mdadm", "RAID"),
-    ("e2fsprogs", "e2fsprogs", "Dateisystem ext4"),
-    ("gptfdisk", "GPT fdisk", "Partitionen"),
-    ("smartmontools", "smartmontools", "Plattenzustand"),
-    ("gcc-final", "GCC", "Laufzeit des Compilers"),
-    ("ts201-web", "ts201-web", "diese Oberfläche"),
+    ("linux", "k.info.linux_name", "k.info.linux"),
+    ("buildroot", "Buildroot", "k.info.buildroot"),
+    ("glibc", "glibc", "k.info.glibc"),
+    ("busybox", "BusyBox", "k.info.busybox"),
+    ("dropbear", "Dropbear", "k.info.dropbear"),
+    ("ksmbd-tools", "ksmbd-tools", "k.info.ksmbd"),
+    ("avahi", "avahi", "k.info.avahi"),
+    ("lighttpd", "lighttpd", "k.info.lighttpd"),
+    ("libopenssl", "OpenSSL", "k.info.openssl"),
+    ("mdadm", "mdadm", "k.info.mdadm"),
+    ("e2fsprogs", "e2fsprogs", "k.info.e2fsprogs"),
+    ("gptfdisk", "GPT fdisk", "k.info.gptfdisk"),
+    ("smartmontools", "smartmontools", "k.info.smartmontools"),
+    ("gcc-final", "GCC", "k.info.gcc"),
+    ("ts201-web", "ts201-web", "k.info.web"),
 ];
 
 fn rows(release: &str) -> String {
@@ -40,11 +42,12 @@ fn rows(release: &str) -> String {
     packages
         .iter()
         .map(|(name, version)| {
-            let (label, purpose) = KNOWN.get(rank(name)).map_or((*name, "Bibliothek"), |k| (k.1, k.2));
+            let (label, purpose) = KNOWN.get(rank(name)).map_or((*name, "k.info.library"), |k| (k.1, k.2));
+            let label = if label.starts_with("k.") { t(label) } else { html::escape(label) };
             format!(
-                "<tr><td>{}</td><td>{}</td><td class=\"dim\">{purpose}</td></tr>\n",
-                html::escape(label),
-                html::escape(version)
+                "<tr><td>{label}</td><td>{}</td><td class=\"dim\">{}</td></tr>\n",
+                html::escape(version),
+                t(purpose)
             )
         })
         .collect()
@@ -54,17 +57,24 @@ pub fn show(state: &State) -> Response {
     let release = fs::read_to_string(state.root.join("usr/share/ts201/release")).unwrap_or_default();
     let value = |key: &str| {
         let found = release.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('\t'));
-        html::escape(found.unwrap_or("unbekannt"))
+        found.map_or_else(|| t("k.common.unknown"), html::escape)
     };
     let body = format!(
-        "<div class=\"panel\"><dl><dt>Version des Images</dt><dd>{}</dd><dt>Gebaut am</dt><dd>{}</dd>\
-         <dt>Projekt</dt><dd><a href=\"{PROJECT}\" rel=\"noreferrer\">{}</a></dd></dl></div>\n\
-         <h2>Enthaltene Software</h2>\n<table>\n<thead><tr><th>Software</th><th>Version</th>\
-         <th>Zweck</th></tr></thead>\n<tbody>\n{}</tbody>\n</table>",
+        "<div class=\"panel\"><dl><dt>{}</dt><dd>{}</dd><dt>{}</dt><dd>{}</dd>\
+         <dt>{}</dt><dd><a href=\"{PROJECT}\" rel=\"noreferrer\">{}</a></dd></dl></div>\n\
+         <h2>{}</h2>\n<table>\n<thead><tr><th>{}</th><th>{}</th>\
+         <th>{}</th></tr></thead>\n<tbody>\n{}</tbody>\n</table>",
+        t("k.info.version"),
         value("version"),
+        t("k.info.built"),
         value("built"),
+        t("k.info.project"),
         PROJECT.trim_start_matches("https://"),
+        t("k.info.software"),
+        t("k.info.col_software"),
+        t("k.info.col_version"),
+        t("k.info.col_purpose"),
         rows(&release)
     );
-    page(200, "Info", &body)
+    page(200, &t("k.nav.info"), &body)
 }

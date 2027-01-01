@@ -4,6 +4,7 @@ use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::{Mutex, PoisonError};
 
 use ts201_web::apply;
+use ts201_web::i18n::Msg;
 use ts201_web::storage::{self, Error, Health, Mode, Smart};
 use ts201_web::{serve, ui, update};
 
@@ -127,6 +128,10 @@ fn failed(message: impl Into<String>) -> Error {
     Error { code: 1, message: message.into() }
 }
 
+fn lines(messages: &[Msg]) -> String {
+    messages.iter().map(Msg::to_string).collect::<Vec<_>>().join("\n")
+}
+
 /// Without --root the running system is changed and its services restarted.
 fn apply_command(args: &[String]) -> Result<(), Error> {
     let mut config = PathBuf::from(CONFIG);
@@ -143,7 +148,7 @@ fn apply_command(args: &[String]) -> Result<(), Error> {
         Some(root) => apply::apply(&config, root),
         None => apply::apply_live(&config),
     };
-    let warnings = result.map_err(|errors| failed(errors.join("\n")))?;
+    let warnings = result.map_err(|errors| failed(lines(&errors)))?;
     for warning in warnings {
         eprintln!("warning: {warning}");
     }
@@ -164,7 +169,7 @@ fn passwd_command(args: &[String]) -> Result<(), Error> {
     let [user] = args else {
         return Err(wrong_call());
     };
-    let config = apply::load(Path::new(CONFIG)).map_err(|errors| failed(errors.join("\n")))?;
+    let config = apply::load(Path::new(CONFIG)).map_err(|errors| failed(lines(&errors)))?;
     if !config.users.iter().any(|u| &u.name == user) {
         return Err(Error { code: 2, message: format!("{user}: no such user") });
     }
@@ -178,6 +183,8 @@ fn passwd_command(args: &[String]) -> Result<(), Error> {
 }
 
 const SOCKET: &str = "/run/ts201/web.sock";
+/// Set for a `flash` started by the web interface.
+const ENCODED: &str = "TS201_ENCODED";
 
 /// The device the web interface runs on.
 #[derive(Default)]
@@ -188,25 +195,25 @@ struct Device {
 impl ui::System for Device {
     fn now(&self) -> String {
         let out = Command::new("date").args(["-u", "+%Y-%m-%d %H:%M"]).output();
-        out.map_or_else(|_| "unbekannt".into(), |o| String::from_utf8_lossy(&o.stdout).trim().into())
+        out.map_or_else(|_| "?".into(), |o| String::from_utf8_lossy(&o.stdout).trim().into())
     }
 
-    fn set_time(&self, time: &str) -> Result<(), String> {
+    fn set_time(&self, time: &str) -> Result<(), Msg> {
         let done = Command::new("date").args(["-u", "-s", time]).stdout(Stdio::null()).status();
         if !done.is_ok_and(|s| s.success()) {
-            return Err("Diese Zeit gibt es nicht.".into());
+            return Err(Msg::new("k.system.no_such_time", &[]));
         }
         // Into the battery backed clock, where the device has one.
         let _ = Command::new("hwclock").args(["-w", "-u"]).stderr(Stdio::null()).status();
         Ok(())
     }
 
-    fn power(&self, reboot: bool) -> Result<(), String> {
+    fn power(&self, reboot: bool) -> Result<(), Msg> {
         let command = if reboot { "reboot" } else { "poweroff" };
         let script = format!("{{ sleep 2; {command}; }} </dev/null >/dev/null 2>&1 &");
         match Command::new("setsid").args(["sh", "-c", &script]).status() {
             Ok(status) if status.success() => Ok(()),
-            _ => Err(format!("{command} liess sich nicht starten.")),
+            _ => Err(Msg::new("k.system.command_failed", &[command])),
         }
     }
 
@@ -227,7 +234,7 @@ impl ui::System for Device {
         storage::disk_health(disk)
     }
 
-    fn usage(&self, volume: u8) -> Option<(String, u8)> {
+    fn usage(&self, volume: u8) -> Option<(String, String, u8)> {
         let point = format!("/data/vol{volume}");
         let out = Command::new("df").args(["-h", &point]).output().ok()?;
         let text = String::from_utf8_lossy(&out.stdout);
@@ -237,41 +244,45 @@ impl ui::System for Device {
         match fields.as_slice() {
             [.., size, used, _, percent, mounted] if *mounted == point => {
                 let percent = percent.trim_end_matches('%').parse().ok()?;
-                Some((format!("{used} von {size}"), percent))
+                Some((used.to_string(), size.to_string(), percent))
             }
             _ => None,
         }
     }
 
-    fn install(&self, package: &Path) -> Result<(), String> {
-        let text = |path: &str| std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"));
+    fn install(&self, package: &Path) -> Result<(), Msg> {
+        let text = |path: &str| {
+            std::fs::read_to_string(path).map_err(|e| Msg::raw(format!("{path}: {e}")))
+        };
         update::install::ready(&text("/proc/mtd")?, &text("/proc/cmdline")?)?;
         // It detaches itself and stops this process before it writes.
         let child = Command::new("/proc/self/exe")
             .arg("flash")
             .arg(package)
+            // Its message comes back to be translated.
+            .env(ENCODED, "1")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("Die Aktualisierung liess sich nicht starten: {e}"))?;
+            .map_err(|e| Msg::new("k.update.start_failed", &[&e.to_string()]))?;
         *self.update.lock().unwrap_or_else(PoisonError::into_inner) = Some(child);
         Ok(())
     }
 
-    fn install_failure(&self) -> Option<String> {
+    fn install_failure(&self) -> Option<Msg> {
         let mut update = self.update.lock().unwrap_or_else(PoisonError::into_inner);
         // Still running, or nothing was started.
         update.as_mut()?.try_wait().ok()??;
         let out = update.take()?.wait_with_output().ok()?;
-        Some(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        Some(Msg::decode(&String::from_utf8_lossy(&out.stderr)))
     }
 
     fn set_password(&self, user: &str, password: &str) -> Result<(), String> {
         apply::set_smb_password(PASSWORDS, user, password)
     }
 
-    fn apply(&self) -> Result<Vec<String>, Vec<String>> {
+    fn apply(&self) -> Result<Vec<Msg>, Vec<Msg>> {
         apply::apply_live(Path::new(CONFIG))
     }
 
@@ -310,7 +321,10 @@ fn main() -> ExitCode {
         Some("apply") => apply_command(&args[1..]),
         Some("passwd") => passwd_command(&args[1..]),
         Some("serve") if args.len() == 1 => serve_command(),
-        Some("flash") if args.len() == 2 => update::install::install(Path::new(&args[1])).map_err(failed),
+        Some("flash") if args.len() == 2 => update::install::install(Path::new(&args[1])).map_err(|error| {
+            let encoded = std::env::var_os(ENCODED).is_some();
+            failed(if encoded { error.encode() } else { error.to_string() })
+        }),
         Some("storage") => storage_command(&args[1..]),
         _ => Err(wrong_call()),
     };

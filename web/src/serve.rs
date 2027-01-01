@@ -25,7 +25,7 @@ fn connection(stream: UnixStream, state: &Mutex<State>) {
     });
     let response = match request {
         Ok(request) => ui::handle(&mut lock(), &request),
-        Err(status) if upload => ui::upload_refused(status),
+        Err(status) if upload => ui::upload_refused(&lock(), status),
         Err(status) => Response { status, headers: Vec::new(), body: String::new() },
     };
     let _ = http::write(&mut &stream, &response);

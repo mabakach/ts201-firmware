@@ -46,7 +46,11 @@ fn refused(name: &str, data: &[u8]) -> String {
     let path = file(name, data);
     let message = check(&path).expect_err(name);
     std::fs::remove_file(path).unwrap();
-    message
+    german(&message)
+}
+
+fn german(message: &ts201_web::i18n::Msg) -> String {
+    ts201_web::i18n::translate(&message.html(), "de")
 }
 
 fn says(message: &str, part: &str) {
@@ -282,9 +286,9 @@ fn partitionen_des_geraets() {
 
 #[test]
 fn partition_fehlt_oder_passt_nicht() {
-    says(&partitions(&PROC_MTD.replace("\"System\"", "\"Other\"")).unwrap_err(), "System");
-    says(&partitions(&PROC_MTD.replace("00c00000", "00d00000")).unwrap_err(), "System");
-    says(&partitions(&PROC_MTD.replace("00200000 00020000", "00200000 00000000")).unwrap_err(), "Kernel");
+    says(&german(&partitions(&PROC_MTD.replace("\"System\"", "\"Other\"")).unwrap_err()), "System");
+    says(&german(&partitions(&PROC_MTD.replace("00c00000", "00d00000")).unwrap_err()), "System");
+    says(&german(&partitions(&PROC_MTD.replace("00200000 00020000", "00200000 00000000")).unwrap_err()), "Kernel");
     assert!(partitions("").is_err());
 }
 
@@ -292,6 +296,6 @@ fn partition_fehlt_oder_passt_nicht() {
 fn nur_das_system_aus_dem_flash() {
     for cmdline in ["root=/dev/ram0", "root=/dev/mtdblock0", "root=/dev/mtdblock10",
                     "root=/dev/mtdblock1 root=/dev/sda", "console=ttyS0"] {
-        says(&ready(PROC_MTD, cmdline).unwrap_err(), "Flash");
+        says(&german(&ready(PROC_MTD, cmdline).unwrap_err()), "Flash");
     }
 }

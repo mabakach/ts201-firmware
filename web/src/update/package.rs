@@ -7,12 +7,16 @@ use std::ops::Range;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use crate::i18n::Msg;
+
 /// The partitions of the two parts.
 pub const KERNEL_SIZE: u64 = 0x200000;
 pub const SYSTEM_SIZE: u64 = 0xc00000;
 
 const HEADER_LIMIT: u64 = 4096;
-const NOT_A_PACKAGE: &str = "Die Datei ist kein Update-Paket.";
+fn not_a_package() -> Msg {
+    Msg::new("k.update.not_package", &[])
+}
 
 #[derive(Debug)]
 pub struct Package {
@@ -29,15 +33,15 @@ struct Part {
     sha256: String,
 }
 
-fn read_error(error: io::Error) -> String {
-    format!("Die Datei lässt sich nicht lesen: {error}")
+fn read_error(error: io::Error) -> Msg {
+    Msg::new("k.update.unreadable", &[&error.to_string()])
 }
 
-fn part(value: &str, name: &str, room: u64) -> Result<Part, String> {
-    let (length, sha256) = value.split_once(' ').ok_or(NOT_A_PACKAGE)?;
-    let length: u64 = length.parse().map_err(|_| NOT_A_PACKAGE)?;
+fn part(value: &str, large: &str, room: u64) -> Result<Part, Msg> {
+    let (length, sha256) = value.split_once(' ').ok_or_else(not_a_package)?;
+    let length: u64 = length.parse().map_err(|_| not_a_package())?;
     if length > room {
-        return Err(format!("{name} ist zu gross für seine Partition."));
+        return Err(Msg::new(large, &[]));
     }
     Ok(Part { length, sha256: sha256.into() })
 }
@@ -55,54 +59,54 @@ fn sha256(data: &mut impl Read) -> io::Result<String> {
 }
 
 /// Check a package; the message is for the page.
-pub fn check(path: &Path) -> Result<Package, String> {
+pub fn check(path: &Path) -> Result<Package, Msg> {
     check_stream(&mut File::open(path).map_err(read_error)?)
 }
 
 /// check for a package that is already open or in memory.
-pub fn check_stream(data: &mut (impl Read + Seek)) -> Result<Package, String> {
+pub fn check_stream(data: &mut (impl Read + Seek)) -> Result<Package, Msg> {
     let total = data.seek(SeekFrom::End(0)).map_err(read_error)?;
     data.seek(SeekFrom::Start(0)).map_err(read_error)?;
     let mut head = Vec::new();
     data.by_ref().take(HEADER_LIMIT).read_to_end(&mut head).map_err(read_error)?;
     if !head.starts_with(b"TS201-UPDATE 1\n") {
-        return Err(NOT_A_PACKAGE.into());
+        return Err(not_a_package());
     }
-    let end = head.windows(2).position(|w| w == b"\n\n").ok_or("Der Kopf des Pakets hat kein Ende.")?;
-    let text = std::str::from_utf8(&head[..end]).map_err(|_| NOT_A_PACKAGE)?;
+    let end = head.windows(2).position(|w| w == b"\n\n").ok_or_else(|| Msg::new("k.update.header", &[]))?;
+    let text = std::str::from_utf8(&head[..end]).map_err(|_| not_a_package())?;
     let lines: Vec<(&str, &str)> =
         text.lines().skip(1).map(|line| line.split_once(' ').unwrap_or((line, ""))).collect();
     let [("board", board), ("version", version), ("built", built), ("kernel", kernel), ("system", system)] =
         lines[..]
     else {
-        return Err(NOT_A_PACKAGE.into());
+        return Err(not_a_package());
     };
     if board != "ts201" {
-        return Err("Das Paket ist für ein anderes Gerät.".into());
+        return Err(Msg::new("k.update.other_device", &[]));
     }
-    let kernel = part(kernel, "Der Kernel", KERNEL_SIZE)?;
-    let system = part(system, "Das System", SYSTEM_SIZE)?;
+    let kernel = part(kernel, "k.update.kernel_large", KERNEL_SIZE)?;
+    let system = part(system, "k.update.system_large", SYSTEM_SIZE)?;
     // Both lengths fit their partition: no overflow.
     let start = end as u64 + 2;
     let between = start + kernel.length;
     if total != between + system.length {
-        return Err("Die Datei ist unvollständig oder hat überzählige Daten.".into());
+        return Err(Msg::new("k.update.size", &[]));
     }
     let parts = [
-        ("Der Kernel", &kernel, start, b"\x27\x05\x19\x56".as_slice()),
-        ("Das System", &system, between, b"hsqs".as_slice()),
+        ("k.update.kernel_format", "k.update.kernel_sum", &kernel, start, b"\x27\x05\x19\x56".as_slice()),
+        ("k.update.system_format", "k.update.system_sum", &system, between, b"hsqs".as_slice()),
     ];
-    for (name, part, at, magic) in parts {
+    for (format, damaged, part, at, magic) in parts {
         data.seek(SeekFrom::Start(at)).map_err(read_error)?;
         let mut first = [0; 4];
         if part.length < 4 || data.read_exact(&mut first).is_err() || first != magic {
-            return Err(format!("{name} im Paket hat nicht das erwartete Format."));
+            return Err(Msg::new(format, &[]));
         }
         data.seek(SeekFrom::Start(at)).map_err(read_error)?;
         let sum = sha256(&mut data.by_ref().take(part.length))
-            .map_err(|e| format!("Die Prüfsumme lässt sich nicht berechnen: {e}"))?;
+            .map_err(|e| Msg::new("k.update.checksum", &[&e.to_string()]))?;
         if sum != part.sha256 {
-            return Err(format!("{name} ist beschädigt: die Prüfsumme stimmt nicht."));
+            return Err(Msg::new(damaged, &[]));
         }
     }
     Ok(Package {

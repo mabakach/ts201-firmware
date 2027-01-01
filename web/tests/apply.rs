@@ -64,7 +64,7 @@ fn shares_accounts_and_keys_are_written() {
     assert!(!smb.contains("[nobodys]"));
     assert!(!smb.contains("[later]"), "volume 2 is not mounted");
     assert_eq!(warnings.len(), 2, "{warnings:?}");
-    assert!(warnings.iter().any(|w| w.contains("later")));
+    assert!(warnings.iter().any(|w| w.to_string().contains("later")));
 
     let passwd = read(&root, "passwd");
     assert!(passwd.starts_with("root:x:0:0:"), "{passwd}");
@@ -110,7 +110,7 @@ fn a_faulty_file_changes_nothing() {
     let before = read(&root, "passwd");
     fs::write(&file, "[user root]\n").unwrap();
     let errors = apply(&file, &root).unwrap_err();
-    assert!(errors[0].starts_with("line 1:"), "{errors:?}");
+    assert!(errors[0].to_string().starts_with("line 1:"), "{errors:?}");
     assert_eq!(read(&root, "passwd"), before);
 }
 
@@ -194,7 +194,7 @@ fn a_share_that_cannot_be_made_is_skipped() {
                                         [share music]\nrw = anna\n");
     fs::write(root.join("data/vol1/photos"), "a file").unwrap();
     let warnings = apply(&file, &root).unwrap();
-    assert!(warnings.iter().any(|w| w.contains("photos")), "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.to_string().contains("photos")), "{warnings:?}");
     let conf = read(&root, "ksmbd.conf");
     assert!(conf.contains("[music]") && !conf.contains("[photos]"), "{conf}");
 }

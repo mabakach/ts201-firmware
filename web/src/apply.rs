@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use crate::config::{self, Address, Config, Network};
+use crate::i18n::Msg;
 
 /// The account all file access uses.
 const NAS_UID: u32 = 500;
@@ -48,14 +49,14 @@ pub fn replace_file(path: &Path, mode: u32, content: &str) -> Result<(), String>
 }
 
 /// The configuration in the file; a missing file is an empty one.
-pub fn load(path: &Path) -> Result<Config, Vec<String>> {
+pub fn load(path: &Path) -> Result<Config, Vec<Msg>> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(vec![format!("{}: {e}", path.display())]),
+        Err(e) => return Err(vec![Msg::raw(format!("{}: {e}", path.display()))]),
     };
     config::parse(&text).map_err(|errors| {
-        errors.iter().map(|e| format!("line {}: {}", e.line, e.message)).collect()
+        errors.into_iter().map(|e| e.message.at_line(e.line)).collect()
     })
 }
 
@@ -72,7 +73,7 @@ fn mounted(mounts: &str, volume: u8) -> bool {
     mounts.lines().any(|line| line.split(' ').nth(1) == Some(&point))
 }
 
-fn smb_conf(config: &Config, root: &Path, warnings: &mut Vec<String>) -> Result<String, String> {
+fn smb_conf(config: &Config, root: &Path, warnings: &mut Vec<Msg>) -> Result<String, String> {
     // Small buffers: the device has 128 MB of RAM.
     let mut text = format!(
         "[global]\n\
@@ -92,18 +93,18 @@ fn smb_conf(config: &Config, root: &Path, warnings: &mut Vec<String>) -> Result<
         users.extend(share.ro.iter().filter(|u| !share.rw.contains(u)).cloned());
         // An empty list of valid users would let every account in.
         if users.is_empty() {
-            warnings.push(format!("share {name}: no users, not offered"));
+            warnings.push(Msg::new("k.share.skipped_users", &[name]));
             continue;
         }
         if !mounted(&mounts, share.volume) {
-            warnings.push(format!("share {name}: vol{} is missing, not offered", share.volume));
+            warnings.push(Msg::new("k.share.skipped_volume", &[name, &share.volume.to_string()]));
             continue;
         }
         let path = format!("data/vol{}/{name}", share.volume);
         let directory = root.join(&path);
         // A volume that turned read-only must not stop the network settings.
         if let Err(error) = fs::create_dir_all(&directory) {
-            warnings.push(format!("share {name}: {path}: {error}, not offered"));
+            warnings.push(Msg::new("k.share.skipped_error", &[name, &format!("{path}: {error}")]));
             continue;
         }
         // Only root may give the directory away; the system test checks it.
@@ -201,7 +202,7 @@ fn avahi(config: &Config) -> Vec<Output> {
     files
 }
 
-fn outputs(config: &Config, root: &Path) -> Result<(Vec<Output>, Vec<String>), String> {
+fn outputs(config: &Config, root: &Path) -> Result<(Vec<Output>, Vec<Msg>), String> {
     let system = |name: &str, fallback: &str| {
         fs::read_to_string(root.join("etc").join(name)).unwrap_or_else(|_| fallback.into())
     };
@@ -266,29 +267,29 @@ fn write_all(config: &Config, root: &Path, outputs: &[Output]) -> Result<(), Str
 }
 
 /// Write the files under `root`. Returns warnings; on errors nothing changes.
-pub fn apply(config_path: &Path, root: &Path) -> Result<Vec<String>, Vec<String>> {
+pub fn apply(config_path: &Path, root: &Path) -> Result<Vec<Msg>, Vec<Msg>> {
     let config = load(config_path)?;
-    let (outputs, warnings) = outputs(&config, root).map_err(|e| vec![e])?;
-    write_all(&config, root, &outputs).map_err(|e| vec![e])?;
+    let (outputs, warnings) = outputs(&config, root).map_err(|e| vec![Msg::raw(e)])?;
+    write_all(&config, root, &outputs).map_err(|e| vec![Msg::raw(e)])?;
     Ok(warnings)
 }
 
-fn run(program: &str, args: &[&str], failures: &mut Vec<String>) {
+fn run(program: &str, args: &[&str], failures: &mut Vec<Msg>) {
     match Command::new(program).args(args).status() {
         Ok(status) if status.success() => {}
-        Ok(status) => failures.push(format!("{program} {}: {status}", args.join(" "))),
-        Err(e) => failures.push(format!("{program}: {e}")),
+        Ok(status) => failures.push(Msg::raw(format!("{program} {}: {status}", args.join(" ")))),
+        Err(e) => failures.push(Msg::raw(format!("{program}: {e}"))),
     }
 }
 
 /// Apply to the running system and restart what reads the files.
-pub fn apply_live(config_path: &Path) -> Result<Vec<String>, Vec<String>> {
+pub fn apply_live(config_path: &Path) -> Result<Vec<Msg>, Vec<Msg>> {
     // The job on the disks ends in another thread than the pages run in.
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let root = Path::new("/");
     let config = load(config_path)?;
-    let (mut outputs, mut warnings) = outputs(&config, root).map_err(|e| vec![e])?;
+    let (mut outputs, mut warnings) = outputs(&config, root).map_err(|e| vec![Msg::raw(e)])?;
 
     // The network is restarted only if it changes, and ifdown must still see
     // the old file.
@@ -300,12 +301,12 @@ pub fn apply_live(config_path: &Path) -> Result<Vec<String>, Vec<String>> {
             new_network = true;
         }
     }
-    write_all(&config, root, &outputs).map_err(|e| vec![e])?;
+    write_all(&config, root, &outputs).map_err(|e| vec![Msg::raw(e)])?;
 
     let db = Path::new("/config/ksmbd/ksmbdpwd.db");
     if let Ok(text) = fs::read_to_string(db) {
         let users: Vec<&str> = config.users.iter().map(|u| u.name.as_str()).collect();
-        replace_file(db, 0o600, &prune_passwords(&text, &users)).map_err(|e| vec![e])?;
+        replace_file(db, 0o600, &prune_passwords(&text, &users)).map_err(|e| vec![Msg::raw(e)])?;
     }
 
     run("hostname", &[&config.hostname], &mut warnings);

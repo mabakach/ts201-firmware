@@ -8,6 +8,7 @@ use crate::apply;
 use crate::config;
 use crate::storage::{Inventory, Smart};
 use crate::http::{Request, Response};
+use crate::i18n::{self, t, Msg};
 
 mod auth;
 mod info;
@@ -27,26 +28,26 @@ pub trait System: Send + Sync {
     /// The SHA-512 crypt of the password with this salt.
     fn hash(&self, password: &str, salt: &str) -> Result<String, String>;
     /// Make the running system follow the configuration file.
-    fn apply(&self) -> Result<Vec<String>, Vec<String>>;
+    fn apply(&self) -> Result<Vec<Msg>, Vec<Msg>>;
     /// The password of a user of the file shares.
     fn set_password(&self, user: &str, password: &str) -> Result<(), String>;
     fn inventory(&self) -> Result<Inventory, String>;
     /// Run an action on the disks; takes its time.
     fn storage(&self, action: &Action) -> Result<(), String>;
     fn health(&self, disk: &str) -> Smart;
-    /// Used and total space of a mounted volume, as text and in percent.
-    fn usage(&self, volume: u8) -> Option<(String, u8)>;
+    /// Used and total space of a mounted volume, as text, and used in percent.
+    fn usage(&self, volume: u8) -> Option<(String, String, u8)>;
     /// The time in UTC, as "2026-01-02 03:04".
     fn now(&self) -> String;
     /// Set the clock; the time has the form of now().
-    fn set_time(&self, time: &str) -> Result<(), String>;
+    fn set_time(&self, time: &str) -> Result<(), Msg>;
     /// Restart or power off, a moment after the answer has left.
-    fn power(&self, reboot: bool) -> Result<(), String>;
+    fn power(&self, reboot: bool) -> Result<(), Msg>;
     /// Start writing the package into the flash; the device restarts when it
     /// is done.
-    fn install(&self, package: &std::path::Path) -> Result<(), String>;
+    fn install(&self, package: &std::path::Path) -> Result<(), Msg>;
     /// Why the started update gave up, once; None while it runs.
-    fn install_failure(&self) -> Option<String>;
+    fn install_failure(&self) -> Option<Msg>;
 }
 
 pub struct State {
@@ -60,7 +61,9 @@ pub struct State {
     revert_at: Option<Instant>,
     /// The flash is being written; nothing may change any more.
     installing: bool,
-    update_error: Option<String>,
+    update_error: Option<Msg>,
+    /// The language of the request being answered.
+    language: &'static str,
     /// The device was told to restart or power off.
     stopping: bool,
     /// When an uploaded package that nobody installs is deleted.
@@ -73,7 +76,7 @@ impl State {
             State { config, root, system: system.into(), jobs: Default::default(),
                     sessions: auth::Sessions::new(), probe_limit: PROBE_LIMIT,
                     revert_at: None, installing: false, update_error: None,
-                    stopping: false, discard_at: None };
+                    stopping: false, discard_at: None, language: i18n::choose(None, None) };
         if network::pending(&state) {
             state.revert_at = Some(Instant::now() + network::CONFIRM);
         }
@@ -108,39 +111,38 @@ impl State {
     }
 
     /// A volume may be coming or going; its end applies the configuration.
-    fn idle(&mut self) -> Result<(), String> {
+    fn idle(&mut self) -> Result<(), Msg> {
         // An update begun now could be killed half way by the restart.
         if self.stopping {
-            return Err("Das Gerät startet neu oder fährt herunter.".into());
+            return Err(Msg::new("k.busy.stopping", &[]));
         }
         if self.installing {
-            return Err("Das Gerät wird gerade aktualisiert.".into());
+            return Err(Msg::new("k.busy.updating", &[]));
         }
         if self.jobs.busy() {
-            return Err("Zuerst den laufenden Vorgang auf den Platten abwarten.".into());
+            return Err(Msg::new("k.busy.disks", &[]));
         }
         Ok(())
     }
 
     /// Write a configuration that passes the checks of the file.
-    fn save(&self, config: &config::Config) -> Result<(), String> {
+    fn save(&self, config: &config::Config) -> Result<(), Msg> {
         let text = config::serialize(config);
-        config::parse(&text).map_err(|errors| {
-            errors.iter().map(|e| e.message.clone()).collect::<Vec<_>>().join("; ")
-        })?;
+        config::parse(&text)
+            .map_err(|errors| Msg::join(errors.into_iter().map(|e| e.message).collect()))?;
         self.write(&text)
     }
 
-    fn write(&self, text: &str) -> Result<(), String> {
-        apply::replace_file(&self.config, 0o644, text)
+    fn write(&self, text: &str) -> Result<(), Msg> {
+        Ok(apply::replace_file(&self.config, 0o644, text)?)
     }
 
     /// Keep the file as the one to boot with if a later one is faulty.
-    fn remember(&self) -> Result<(), String> {
-        let text = std::fs::read_to_string(&self.config).map_err(|e| e.to_string())?;
+    fn remember(&self) -> Result<(), Msg> {
+        let text = std::fs::read_to_string(&self.config).map_err(|e| Msg::raw(e.to_string()))?;
         let mut name = self.config.clone().into_os_string();
         name.push(".good");
-        apply::replace_file(std::path::Path::new(&name), 0o644, &text)
+        Ok(apply::replace_file(std::path::Path::new(&name), 0o644, &text)?)
     }
 }
 
@@ -164,40 +166,63 @@ pub fn accept_upload(state: &mut State, request: &Request) -> Result<PathBuf, u1
 }
 
 /// The answer to an upload that was not taken.
-pub fn upload_refused(status: u16) -> Response {
+pub fn upload_refused(state: &State, status: u16) -> Response {
     let reason = match status {
-        403 => "Nicht angemeldet, oder das Formular ist abgelaufen.",
-        409 => "Zuerst den laufenden Vorgang abwarten.",
-        413 => "Die Datei ist zu gross.",
-        _ => "Die Datei kam nicht vollständig an.",
+        403 => "k.upload.login",
+        409 => "k.upload.busy",
+        413 => "k.upload.large",
+        _ => "k.upload.incomplete",
     };
-    page(status, "Nicht angenommen",
-         &format!("<p>{reason} <a href=\"/system\">Zurück</a></p>"))
+    let mut response = page(status, &t("k.upload.not_accepted"),
+        &format!("<p>{} <a href=\"/system\">{}</a></p>", t(reason), t("k.common.back")));
+    // Without the request there is only the language of the last one.
+    let html = html::frame(&response.body, &html::Header {
+        device: "ts201", path: "/system", theme: None, language: state.language,
+        csrf: &state.sessions.anonymous, logged_in: false,
+    });
+    response.body = i18n::translate(&html, state.language);
+    response
 }
 
 /// The sections of the start page and what is found there.
 const OVERVIEW: [(&str, &str, &str); 6] = [
-    ("/network", "Netzwerk", "Name, Adresse, DNS"),
-    ("/users", "Benutzer", "Konten für die Dateifreigaben"),
-    ("/shares", "Freigaben", "Ordner und Zugriffsrechte"),
-    ("/storage", "Platten", "Volumes und Zustand"),
-    ("/system", "System", "SSH, Uhr, Passwort, Neustart"),
-    ("/info", "Info", "Version und enthaltene Software"),
+    ("/network", "k.nav.network", "k.start.network"),
+    ("/users", "k.nav.users", "k.start.users"),
+    ("/shares", "k.nav.shares", "k.start.shares"),
+    ("/storage", "k.nav.storage", "k.start.storage"),
+    ("/system", "k.nav.system", "k.start.system"),
+    ("/info", "k.nav.info", "k.start.info"),
 ];
 
 fn start(state: &mut State, csrf: &str) -> Response {
     let mut body = network::notice(state, csrf);
     body.push_str(&storage::warnings(state));
     if let Err(errors) = apply::load(&state.config) {
-        let list: String = errors.iter().map(|e| format!("<li>{}</li>", html::escape(e))).collect();
-        body.push_str(&format!("<div role=\"alert\">Konfiguration fehlerhaft<ul>{list}</ul></div>\n"));
+        let list: String = errors.iter().map(|e| format!("<li>{}</li>", e.html())).collect();
+        body.push_str(&format!("<div role=\"alert\">{}<ul>{list}</ul></div>\n", t("k.start.config_broken")));
     }
     let rows: String = OVERVIEW
         .iter()
-        .map(|(path, label, text)| format!("<li><a href=\"{path}\">{label}</a><span class=\"dim\">{text}</span></li>\n"))
+        .map(|(path, label, text)| {
+            format!("<li><a href=\"{path}\">{}</a><span class=\"dim\">{}</span></li>\n", t(label), t(text))
+        })
         .collect();
     body.push_str(&format!("<ul class=\"rows\">\n{rows}</ul>"));
-    page(200, "Übersicht", &body)
+    page(200, &t("k.nav.overview"), &body)
+}
+
+/// POST /language: the language of this browser.
+fn language(request: &Request) -> Response {
+    let mut response = redirect(html::back(request.field("back")));
+    let wanted = request.field("language");
+    // Only a known code goes into the header.
+    if let Some((code, _)) = i18n::LANGUAGES.iter().find(|l| l.0 == wanted) {
+        response.headers.push((
+            "Set-Cookie",
+            format!("lang={code}; Max-Age=31536000; Path=/; HttpOnly; Secure; SameSite=Strict"),
+        ));
+    }
+    response
 }
 
 /// POST /theme: the colour mode of this browser.
@@ -219,6 +244,8 @@ pub fn handle(state: &mut State, request: &Request) -> Response {
 /// handle with the time as an argument, for the tests.
 pub fn handle_at(state: &mut State, request: &Request, now: Instant) -> Response {
     let session = state.sessions.find(request, now);
+    state.language =
+        i18n::choose(auth::cookie_named(request, "lang"), request.language.as_deref());
     let mut response = route(state, request, now, session.clone());
     if !response.body.is_empty() {
         let config = apply::load(&state.config);
@@ -226,9 +253,11 @@ pub fn handle_at(state: &mut State, request: &Request, now: Instant) -> Response
             device: config.as_ref().map_or("ts201", |c| &c.hostname),
             path: &request.path,
             theme: auth::cookie_named(request, "theme").filter(|t| matches!(*t, "light" | "dark")),
+            language: state.language,
             csrf: session.as_deref().unwrap_or(&state.sessions.anonymous),
             logged_in: session.is_some(),
         });
+        response.body = i18n::translate(&response.body, state.language);
     }
     response
 }
@@ -238,11 +267,15 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
     if request.method == "POST" {
         let expected = session.as_deref().unwrap_or(&state.sessions.anonymous);
         if request.field("csrf") != expected {
-            return page(403, "Verboten", "<p>Das Formular ist abgelaufen. <a href=\"/\">Neu laden</a></p>");
+            return page(403, &t("k.common.forbidden"), &format!(
+                "<p>{} <a href=\"/\">{}</a></p>", t("k.form.expired"), t("k.form.reload")));
         }
     }
     if request.path == "/theme" && request.method == "POST" {
         return theme(request);
+    }
+    if request.path == "/language" && request.method == "POST" {
+        return language(request);
     }
     if state.installing && request.method == "POST" {
         let mut response = update::running();
@@ -287,6 +320,6 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
         }
         ("GET", "/shares") => shares::shares(state, &csrf, ""),
         ("POST", "/shares/save" | "/shares/delete") => shares::submit_share(state, request, &csrf),
-        _ => page(404, "Nicht gefunden", "<p><a href=\"/\">Zur Startseite</a></p>"),
+        _ => page(404, &t("k.common.not_found"), &format!("<p><a href=\"/\">{}</a></p>", t("k.common.home"))),
     }
 }

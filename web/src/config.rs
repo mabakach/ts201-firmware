@@ -3,6 +3,8 @@
 
 use std::net::Ipv4Addr;
 
+use crate::i18n::Msg;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub hostname: String,
@@ -52,7 +54,7 @@ pub struct Share {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Error {
     pub line: usize,
-    pub message: String,
+    pub message: Msg,
 }
 
 /// Accounts of the system itself. "nas" is the account all file access uses.
@@ -163,7 +165,9 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let mut wrong = |message: String| errors.push(Error { line: number, message });
+        let mut wrong = |key: &str, values: &[&str]| {
+            errors.push(Error { line: number, message: Msg::new(key, values) })
+        };
 
         if let Some(header) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
             section = match header.split_once(' ') {
@@ -172,9 +176,9 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
                 None if header == "time" => Section::Time,
                 Some(("user", name)) => {
                     if !valid_name(name) || RESERVED_USERS.contains(&name) {
-                        wrong(format!("user name not allowed: {name}"));
+                        wrong("k.config.user_name", &[name]);
                     } else if config.users.iter().any(|u| u.name == name) {
-                        wrong(format!("user {name} exists twice"));
+                        wrong("k.config.user_twice", &[name]);
                     }
                     config.users.push(User { name: name.into(), uid: 0 });
                     user_lines.push((number, false));
@@ -182,16 +186,16 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
                 }
                 Some(("share", name)) => {
                     if !valid_name(name) || RESERVED_SHARES.contains(&name) {
-                        wrong(format!("share name not allowed: {name}"));
+                        wrong("k.config.share_name", &[name]);
                     } else if config.shares.iter().any(|s| s.name == name) {
-                        wrong(format!("share {name} exists twice"));
+                        wrong("k.config.share_twice", &[name]);
                     }
                     let share = Share { name: name.into(), volume: 1, rw: vec![], ro: vec![] };
                     config.shares.push(share);
                     Section::Share
                 }
                 _ => {
-                    wrong(format!("unknown section: [{header}]"));
+                    wrong("k.config.section", &[header]);
                     Section::Unknown
                 }
             };
@@ -201,7 +205,7 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
-            wrong("expected: key = value".into());
+            wrong("k.config.expected", &[]);
             continue;
         };
         let (key, value) = (key.trim(), value.trim());
@@ -209,26 +213,26 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
         match (section, key) {
             (Section::Top, "hostname") => {
                 if !valid_hostname(value) {
-                    wrong("hostname: letters, digits and '-' only".into());
+                    wrong("k.config.hostname", &[]);
                 }
                 config.hostname = value.into();
             }
             (Section::Network, "mode") => match value {
                 "dhcp" => network.mode = Some((false, number)),
                 "static" => network.mode = Some((true, number)),
-                _ => wrong("mode: dhcp or static".into()),
+                _ => wrong("k.config.mode", &[]),
             },
             (Section::Network, "address") => {
                 let parsed = address_with_prefix(value);
                 if parsed.is_none() {
-                    wrong("address: like 192.168.1.20/24".into());
+                    wrong("k.config.address", &[]);
                 }
                 network.address = Some(parsed);
             }
             (Section::Network, "gateway") => {
                 let parsed = value.parse().ok();
                 if parsed.is_none() {
-                    wrong("gateway: an IPv4 address".into());
+                    wrong("k.config.gateway", &[]);
                 }
                 network.gateway = Some(parsed);
             }
@@ -236,24 +240,24 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
                 for word in names(value) {
                     match word.parse() {
                         Ok(address) => network.dns.push(address),
-                        Err(_) => wrong(format!("dns: not an IPv4 address: {word}")),
+                        Err(_) => wrong("k.config.dns", &[&word]),
                     }
                 }
             }
             (Section::Ssh, "enabled") => match value {
                 "yes" => config.ssh.enabled = true,
                 "no" => config.ssh.enabled = false,
-                _ => wrong("enabled: yes or no".into()),
+                _ => wrong("k.config.enabled", &[]),
             },
             (Section::Ssh, "key") => {
                 if !valid_key(value) {
-                    wrong("key: an ssh-ed25519 or ssh-rsa public key".into());
+                    wrong("k.config.key", &[]);
                 }
                 config.ssh.keys.push(value.into());
             }
             (Section::Time, "server") => {
                 if !valid_server(value) {
-                    wrong("server: a host name or an address".into());
+                    wrong("k.config.server", &[]);
                 }
                 config.ntp.push(value.into());
             }
@@ -263,11 +267,11 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
                 match value.parse().ok().filter(|uid| UIDS.contains(uid)) {
                     Some(uid) => {
                         if config.users.iter().any(|u| u.uid == uid) {
-                            wrong(format!("uid {uid} is used twice"));
+                            wrong("k.config.uid_twice", &[value]);
                         }
                         config.users[index].uid = uid;
                     }
-                    None => wrong("uid: a number from 1000 to 60000".into()),
+                    None => wrong("k.config.uid", &[]),
                 }
             }
             (Section::Share, "volume") => {
@@ -275,7 +279,7 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
                 match value {
                     "1" => share.volume = 1,
                     "2" => share.volume = 2,
-                    _ => wrong("volume: 1 or 2".into()),
+                    _ => wrong("k.config.volume", &[]),
                 }
             }
             (Section::Share, "rw" | "ro") => {
@@ -288,24 +292,24 @@ pub fn parse(text: &str) -> Result<Config, Vec<Error>> {
                     share.ro = list;
                 }
             }
-            _ => wrong(format!("unknown key: {key}")),
+            _ => wrong("k.config.unknown_key", &[key]),
         }
     }
 
     for (user, (line, has_uid)) in config.users.iter().zip(user_lines) {
         if !has_uid {
-            errors.push(Error { line, message: format!("user {}: no uid", user.name) });
+            errors.push(Error { line, message: Msg::new("k.config.no_uid", &[&user.name]) });
         }
     }
     for (line, name) in mentions {
         if !config.users.iter().any(|u| u.name == name) {
-            errors.push(Error { line, message: format!("unknown user: {name}") });
+            errors.push(Error { line, message: Msg::new("k.config.unknown_user", &[&name]) });
         }
     }
     let is_static = matches!(network.mode, Some((true, _)));
     if let Some((true, line)) = network.mode {
         if network.address.is_none() || network.gateway.is_none() {
-            let message = "static needs address and gateway".into();
+            let message = Msg::new("k.config.static", &[]);
             errors.push(Error { line, message });
         }
     }

@@ -50,6 +50,7 @@ class Browser:
     """Keeps the session cookie and the form token."""
 
     def __init__(self) -> None:
+        self.language = "de"
         self.cookie = ""
         self.csrf = ""
 
@@ -58,8 +59,10 @@ class Browser:
         data = None
         if fields is not None:
             data = urllib.parse.urlencode({"csrf": self.csrf, **fields}).encode()
-        status, headers, body = fetch(f"https://127.0.0.1:{HTTPS}{path}", data,
-                                      {"Cookie": self.cookie} if self.cookie else {})
+        sent = {"Accept-Language": self.language}
+        if self.cookie:
+            sent["Cookie"] = self.cookie
+        status, headers, body = fetch(f"https://127.0.0.1:{HTTPS}{path}", data, sent)
         if "Set-Cookie" in headers:
             self.cookie = headers["Set-Cookie"].split(";")[0]
         token = re.search(r'name="csrf" value="([^"]*)"', body)
@@ -81,6 +84,10 @@ def login_checks(checks: Checks, guest: Guest) -> None:
     checks.check("the password is set", (status, target) == (303, "/"), (status, body))
     status, _, body = browser.open("/")
     checks.check("and logs in", status == 200 and "Abmelden" in body, (status, body))
+    browser.language = "en"
+    body = browser.open("/")[2]
+    checks.check("an English browser reads English", "Log out" in body and "<!--" not in body, body)
+    browser.language = "de"
     status, _, body = browser.open("/info")
     for part in ("<td>Linux-Kernel</td><td>6.18.71</td>", "<td>Buildroot</td>", "<td>BusyBox</td>",
                  "<td>Dropbear</td>", "<td>OpenSSL</td>", "github.com/mabakach/ts201-firmware"):

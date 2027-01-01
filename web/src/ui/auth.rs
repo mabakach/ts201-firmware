@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::apply;
 use crate::http::{Request, Response};
+use crate::i18n::{t, Msg};
 
 use super::{html, page, redirect, State};
 
@@ -111,98 +112,110 @@ pub fn verify(state: &State, password: &str) -> bool {
 }
 
 /// Why a new password is not accepted.
-pub fn unfit(password: &str, repeat: &str) -> Option<&'static str> {
-    if password != repeat {
-        Some("Die beiden Eingaben sind verschieden.")
+pub fn unfit(password: &str, repeat: &str) -> Option<Msg> {
+    let reason = if password != repeat {
+        "k.auth.differ"
     } else if password.chars().count() < 8 {
-        Some("Das Passwort braucht mindestens 8 Zeichen.")
+        "k.auth.short"
     } else if password.len() > 128 || password.chars().any(char::is_control) {
-        Some("Höchstens 128 Zeichen, keine Steuerzeichen.")
+        "k.auth.long"
     } else {
-        None
-    }
+        return None;
+    };
+    Some(Msg::new(reason, &[]))
 }
 
-pub fn store(state: &State, password: &str) -> Result<(), String> {
+pub fn store(state: &State, password: &str) -> Result<(), Msg> {
     let salt = random();
     let hash = state.system.hash(password, &salt[..16])?;
     let file = password_file(state);
     let directory = file.parent().expect("a file in config/web");
-    fs::create_dir_all(directory).map_err(|e| format!("{}: {e}", directory.display()))?;
-    apply::replace_file(&file, 0o600, &format!("{hash}\n"))
+    fs::create_dir_all(directory)
+        .map_err(|e| Msg::raw(format!("{}: {e}", directory.display())))?;
+    Ok(apply::replace_file(&file, 0o600, &format!("{hash}\n"))?)
 }
 
-fn setup_form(state: &State, message: &str) -> Response {
-    let fields = "<label>Passwort <input type=\"password\" name=\"password\" \
-                  autocomplete=\"new-password\" required></label>\n\
-                  <label>Wiederholen <input type=\"password\" name=\"repeat\" \
-                  autocomplete=\"new-password\" required></label>\n\
-                  <p><button>Speichern</button></p>";
+fn notice(message: Option<Msg>) -> String {
+    message.map_or_else(String::new, |m| html::message(&m))
+}
+
+fn setup_form(state: &State, message: Option<Msg>) -> Response {
+    let fields = format!(
+        "<label>{} <input type=\"password\" name=\"password\" \
+         autocomplete=\"new-password\" required></label>\n\
+         <label>{} <input type=\"password\" name=\"repeat\" \
+         autocomplete=\"new-password\" required></label>\n\
+         <p><button>{}</button></p>",
+        t("k.common.password"), t("k.common.repeat"), t("k.common.save"));
     let body = format!(
-        "<div class=\"narrow\"><p>Vergib ein Passwort für diese Oberfläche.</p>\n{}<div class=\"panel\">{}</div></div>",
-        html::message(message),
-        html::form("/setup", &state.sessions.anonymous, fields)
+        "<div class=\"narrow\"><p>{}</p>\n{}<div class=\"panel\">{}</div></div>",
+        t("k.auth.choose"),
+        notice(message),
+        html::form("/setup", &state.sessions.anonymous, &fields)
     );
-    page(200, "Einrichtung", &body)
+    page(200, &t("k.auth.setup"), &body)
 }
 
-fn login_form(state: &State, status: u16, message: &str) -> Response {
-    let fields = "<label>Passwort <input type=\"password\" name=\"password\" \
-                  autocomplete=\"current-password\" required></label>\n\
-                  <p><button>Anmelden</button></p>";
+fn login_form(state: &State, status: u16, message: Option<&str>) -> Response {
+    let fields = format!(
+        "<label>{} <input type=\"password\" name=\"password\" \
+         autocomplete=\"current-password\" required></label>\n\
+         <p><button>{}</button></p>",
+        t("k.common.password"), t("k.auth.submit"));
     let body = format!(
         "<div class=\"narrow\">{}<div class=\"panel\">{}</div></div>",
-        html::message(message),
-        html::form("/login", &state.sessions.anonymous, fields)
+        notice(message.map(|key| Msg::new(key, &[]))),
+        html::form("/login", &state.sessions.anonymous, &fields)
     );
-    page(status, "Anmeldung", &body)
+    page(status, &t("k.auth.login"), &body)
 }
 
 /// GET and POST /setup, only while there is no password.
 pub fn setup(state: &mut State, request: &Request, now: Instant) -> Response {
     if !unset(state) {
-        return page(403, "Verboten", "<p><a href=\"/\">Zur Startseite</a></p>");
+        return page(403, &t("k.common.forbidden"),
+                    &format!("<p><a href=\"/\">{}</a></p>", t("k.common.home")));
     }
     if request.method != "POST" {
-        return setup_form(state, "");
+        return setup_form(state, None);
     }
     let password = request.field("password");
     if let Some(reason) = unfit(password, request.field("repeat")) {
-        return setup_form(state, reason);
+        return setup_form(state, Some(reason));
     }
     match store(state, password) {
         Ok(()) => state.sessions.start(now),
-        Err(error) => setup_form(state, &error),
+        Err(error) => setup_form(state, Some(error)),
     }
 }
 
 /// GET and POST /login.
 pub fn login(state: &mut State, request: &Request, now: Instant) -> Response {
     if request.method != "POST" {
-        return login_form(state, 200, "");
+        return login_form(state, 200, None);
     }
     if state.sessions.locked.is_some_and(|until| now < until) {
-        return login_form(state, 403, "Bitte kurz warten und nochmals versuchen.");
+        return login_form(state, 403, Some("k.auth.wait"));
     }
     if !verify(state, request.field("password")) {
         state.sessions.locked = Some(now + PAUSE);
-        return login_form(state, 403, "Falsches Passwort.");
+        return login_form(state, 403, Some("k.auth.wrong"));
     }
     state.sessions.start(now)
 }
 
 /// Change the password; only the session of the request stays.
-pub fn change(state: &mut State, request: &Request, now: Instant) -> Result<(), String> {
+pub fn change(state: &mut State, request: &Request, now: Instant) -> Result<(), Msg> {
     if state.sessions.locked.is_some_and(|until| now < until) {
-        return Err("Bitte kurz warten und nochmals versuchen.".into());
+        return Err(Msg::new("k.auth.wait", &[]));
     }
     if !verify(state, request.field("old")) {
         state.sessions.locked = Some(now + PAUSE);
-        return Err("Das alte Passwort ist falsch.".into());
+        return Err(Msg::new("k.auth.old_wrong", &[]));
     }
     let password = request.field("password");
     if let Some(reason) = unfit(password, request.field("repeat")) {
-        return Err(reason.into());
+        return Err(reason);
     }
     store(state, password)?;
     let own = cookie(request).unwrap_or_default();

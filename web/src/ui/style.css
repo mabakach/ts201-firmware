@@ -13,9 +13,9 @@ header{background:var(--bar);color:var(--bar-ink)}
 .device{font-weight:700;font-size:1.15rem;margin-right:auto}
 .bar form{margin:0}
 .bar button{background:none;color:var(--bar-ink);border-color:#ffffff40;padding:.2rem .7rem}
-.theme{display:flex;border:1px solid #ffffff40;border-radius:6px;overflow:hidden}
-.bar .theme button{border:0;border-radius:0;font-weight:400;font-size:.9rem}
-.bar .theme button[aria-pressed=true]{background:#ffffff2e;font-weight:600}
+.choice{display:flex;border:1px solid #ffffff40;border-radius:6px;overflow:hidden}
+.bar .choice button{border:0;border-radius:0;font-weight:400;font-size:.9rem}
+.bar .choice button[aria-pressed=true]{background:#ffffff2e;font-weight:600}
 nav{width:100%;display:flex;flex-wrap:wrap;gap:.25rem}
 nav a{color:var(--bar-ink);text-decoration:none;padding:.5rem .8rem;border-radius:6px 6px 0 0}
 nav a:hover{background:#ffffff1a}

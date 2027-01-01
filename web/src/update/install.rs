@@ -10,6 +10,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use crate::i18n::Msg;
+
 use super::flash::{write_image, Device};
 use super::package::{check_stream, KERNEL_SIZE, SYSTEM_SIZE};
 
@@ -21,7 +23,7 @@ pub struct Mtdinfo {
     pub sector: usize,
 }
 
-fn find(proc_mtd: &str, name: &str, size: u64) -> Result<Mtdinfo, String> {
+fn find(proc_mtd: &str, name: &str, size: u64) -> Result<Mtdinfo, Msg> {
     // mtd1: 00c00000 00020000 "System"
     let found = proc_mtd.lines().find_map(|line| {
         let (device, rest) = line.split_once(':')?;
@@ -37,25 +39,25 @@ fn find(proc_mtd: &str, name: &str, size: u64) -> Result<Mtdinfo, String> {
             sector: usize::from_str_radix(sector, 16).ok()?,
         })
     });
-    let found = found.ok_or_else(|| format!("Die Flash-Partition {name} fehlt."))?;
+    let found = found.ok_or_else(|| Msg::new("k.update.no_partition", &[name]))?;
     if found.size as u64 != size || found.sector == 0 || found.size % found.sector != 0 {
-        return Err(format!("Die Flash-Partition {name} hat nicht die erwartete Grösse."));
+        return Err(Msg::new("k.update.partition_size", &[name]));
     }
     Ok(found)
 }
 
 /// The partitions Kernel and System; nothing else is ever written.
-pub fn partitions(proc_mtd: &str) -> Result<(Mtdinfo, Mtdinfo), String> {
+pub fn partitions(proc_mtd: &str) -> Result<(Mtdinfo, Mtdinfo), Msg> {
     Ok((find(proc_mtd, "Kernel", KERNEL_SIZE)?, find(proc_mtd, "System", SYSTEM_SIZE)?))
 }
 
 /// An update only makes sense for the system that runs from the flash.
-pub fn ready(proc_mtd: &str, cmdline: &str) -> Result<(), String> {
+pub fn ready(proc_mtd: &str, cmdline: &str) -> Result<(), Msg> {
     let (_, system) = partitions(proc_mtd)?;
     // The last root= counts.
     let root = cmdline.split_whitespace().rev().find_map(|word| word.strip_prefix("root="));
     if root != Some(format!("/dev/mtdblock{}", system.number).as_str()) {
-        return Err("Das System läuft nicht aus dem Flash.".into());
+        return Err(Msg::new("k.update.not_flash", &[]));
     }
     Ok(())
 }
@@ -146,26 +148,30 @@ impl Drop for Lock {
 
 /// Write the package and restart. Returns only if something went wrong before
 /// the first write; the flash is unchanged then.
-pub fn install(package: &Path) -> Result<(), String> {
-    let text = |path: &str| std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"));
+pub fn install(package: &Path) -> Result<(), Msg> {
+    let text = |path: &str| {
+        std::fs::read_to_string(path).map_err(|e| Msg::raw(format!("{path}: {e}")))
+    };
     let proc_mtd = text("/proc/mtd")?;
     ready(&proc_mtd, &text("/proc/cmdline")?)?;
     let (kernel, system) = partitions(&proc_mtd)?;
-    File::create_new(LOCK).map_err(|e| format!("Ein Update läuft bereits ({LOCK}: {e})."))?;
+    File::create_new(LOCK)
+        .map_err(|e| Msg::new("k.update.already", &[&format!("{LOCK}: {e}")]))?;
     let _lock = Lock;
     // Checked again in memory: this is what gets written.
-    let data = std::fs::read(package).map_err(|e| format!("{}: {e}", package.display()))?;
+    let data = std::fs::read(package).map_err(|e| Msg::raw(format!("{}: {e}", package.display())))?;
     let found = check_stream(&mut Cursor::new(&data))?;
     let part = |range: std::ops::Range<u64>| &data[range.start as usize..range.end as usize];
     let open = |p: &Mtdinfo| {
-        Device::open(p.number, p.size, p.sector).map_err(|e| format!("/dev/mtd{}: {e}", p.number))
+        Device::open(p.number, p.size, p.sector)
+            .map_err(|e| Msg::raw(format!("/dev/mtd{}: {e}", p.number)))
     };
     let mut kernel_flash = open(&kernel)?;
     let mut system_flash = open(&system)?;
     let mut console = File::options()
         .write(true)
         .open("/dev/console")
-        .map_err(|e| format!("/dev/console: {e}"))?;
+        .map_err(|e| Msg::raw(format!("/dev/console: {e}")))?;
 
     // SAFETY: plain system calls with constant arguments.
     unsafe {

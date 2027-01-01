@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use crate::apply;
 use crate::config::{self, Config, Network};
 use crate::http::{Request, Response};
+use crate::i18n::{t, ta, Msg};
 
 use super::{html, page, redirect, State};
 
@@ -30,11 +31,9 @@ pub fn notice(state: &State, csrf: &str) -> String {
     if !pending(state) {
         return String::new();
     }
-    let button = html::form("/network/confirm", csrf, "<p><button>Behalten</button></p>");
-    format!(
-        "{}{button}",
-        html::message("Die neuen Netzeinstellungen sind noch nicht bestätigt und werden sonst zurückgenommen.")
-    )
+    let button = html::form("/network/confirm", csrf,
+        &format!("<p><button>{}</button></p>", t("k.network.keep")));
+    format!("{}{button}", html::message(&Msg::new("k.network.unconfirmed", &[])))
 }
 
 fn input(label: &str, name: &str, value: &str) -> String {
@@ -48,8 +47,8 @@ fn form(state: &State, csrf: &str, message: &str) -> Response {
     let config = match apply::load(&state.config) {
         Ok(config) => config,
         Err(errors) => {
-            let body = html::message(&errors.join("; "));
-            return page(200, "Netzwerk", &body);
+            let body = html::message(&Msg::join(errors));
+            return page(200, &t("k.nav.network"), &body);
         }
     };
     let (dhcp, set) = match &config.network {
@@ -62,32 +61,35 @@ fn form(state: &State, csrf: &str, message: &str) -> Response {
         format!("<option value=\"{value}\"{selected}>{label}</option>")
     };
     let fields = format!(
-        "{}<label>Adresse beziehen <select name=\"mode\">{}{}</select></label>\n\
-         <p>Bei DHCP sind die folgenden Werte der Rückfall, solange kein DHCP-Server antwortet.</p>\n\
-         {}{}{}<p><button>Speichern</button></p>",
-        input("Name im Netz", "hostname", &config.hostname),
-        option("dhcp", "automatisch (DHCP)", dhcp),
-        option("static", "fest", !dhcp),
-        input("Adresse mit Präfix, z. B. 192.168.1.50/24", "address", &format!("{}/{}", set.address, set.prefix)),
-        input("Gateway", "gateway", &set.gateway.to_string()),
-        input("DNS-Server, mit Leerzeichen getrennt", "dns", &dns.join(" ")),
+        "{}<label>{} <select name=\"mode\">{}{}</select></label>\n\
+         <p>{}</p>\n\
+         {}{}{}<p><button>{}</button></p>",
+        input(&t("k.network.hostname"), "hostname", &config.hostname),
+        t("k.network.mode"),
+        option("dhcp", &t("k.network.dhcp"), dhcp),
+        option("static", &t("k.network.static"), !dhcp),
+        t("k.network.fallback"),
+        input(&t("k.network.address"), "address", &format!("{}/{}", set.address, set.prefix)),
+        input(&t("k.network.gateway"), "gateway", &set.gateway.to_string()),
+        input(&t("k.network.dns"), "dns", &dns.join(" ")),
+        t("k.common.save"),
     );
     let body = format!(
         "{}{}<div class=\"panel\">{}</div>",
         notice(state, csrf),
-        html::message(message),
+        message,
         html::form("/network", csrf, &fields)
     );
-    page(200, "Netzwerk", &body)
+    page(200, &t("k.nav.network"), &body)
 }
 
 /// The configuration with the values of the form, checked like the file.
-fn changed(old: &Config, request: &Request) -> Result<Config, String> {
+fn changed(old: &Config, request: &Request) -> Result<Config, Msg> {
     let mut text = String::new();
     let mut add = |key: &str, field: &str| {
         let value = request.field(field).trim();
         if value.chars().any(char::is_control) {
-            return Err(format!("{key}: unerlaubte Zeichen"));
+            return Err(Msg::new("k.network.characters", &[key]));
         }
         if !value.is_empty() {
             text.push_str(&format!("{key} = {value}\n"));
@@ -100,18 +102,17 @@ fn changed(old: &Config, request: &Request) -> Result<Config, String> {
     for key in ["hostname", "mode", "address", "gateway", "dns"] {
         add(key, key)?;
     }
-    let parsed = config::parse(&text).map_err(|errors| {
-        errors.iter().map(|e| e.message.clone()).collect::<Vec<_>>().join("; ")
-    })?;
+    let parsed = config::parse(&text)
+        .map_err(|errors| Msg::join(errors.into_iter().map(|e| e.message).collect()))?;
     let mut new = old.clone();
     new.hostname = parsed.hostname;
     new.network = parsed.network;
     Ok(new)
 }
 
-fn save(state: &mut State, request: &Request, now: Instant) -> Result<bool, String> {
+fn save(state: &mut State, request: &Request, now: Instant) -> Result<bool, Msg> {
     state.idle()?;
-    let old = apply::load(&state.config).map_err(|errors| errors.join("; "))?;
+    let old = apply::load(&state.config).map_err(Msg::join)?;
     let new = changed(&old, request)?;
     if new == old {
         return Ok(false);
@@ -127,26 +128,24 @@ fn save(state: &mut State, request: &Request, now: Instant) -> Result<bool, Stri
     } else {
         state.remember()?;
     }
-    state.system.apply().map_err(|errors| errors.join("; "))?;
+    state.system.apply().map_err(Msg::join)?;
     Ok(address_changes)
 }
 
 pub fn submit(state: &mut State, request: &Request, csrf: &str, now: Instant) -> Response {
     match save(state, request, now) {
-        Ok(false) => form(state, csrf, "Gespeichert."),
+        Ok(false) => form(state, csrf, &html::message(&Msg::new("k.common.saved", &[]))),
         Ok(true) => {
             let name = apply::load(&state.config).map_or_else(|_| "ts201".into(), |c| c.hostname);
             let link = html::escape(&format!("https://{name}.local/network"));
             let body = format!(
-                "<p>Die Einstellungen werden angewendet. Öffne innert {} Sekunden die neue Adresse, \
-                 melde dich an und bestätige. Sonst gilt wieder die vorige.</p>\n\
-                 <p><a href=\"{link}\">{link}</a></p>\n{}",
-                CONFIRM.as_secs(),
+                "<p>{}</p>\n<p><a href=\"{link}\">{link}</a></p>\n{}",
+                ta("k.network.applying", &[&CONFIRM.as_secs().to_string()]),
                 notice(state, csrf)
             );
-            page(200, "Netzwerk", &body)
+            page(200, &t("k.nav.network"), &body)
         }
-        Err(message) => form(state, csrf, &message),
+        Err(message) => form(state, csrf, &html::message(&message)),
     }
 }
 
@@ -178,6 +177,6 @@ pub fn tick(state: &mut State, now: Instant) {
     }
     let _ = fs::remove_file(previous(state));
     if let Err(errors) = state.system.apply() {
-        eprintln!("apply: {}", errors.join("; "));
+        eprintln!("apply: {}", Msg::join(errors));
     }
 }

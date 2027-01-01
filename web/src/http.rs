@@ -18,6 +18,8 @@ pub struct Request {
     pub method: String,
     pub path: String,
     pub cookie: Option<String>,
+    /// The Accept-Language header.
+    pub language: Option<String>,
     pub form: Vec<(String, String)>,
     /// Where the file sent with the form was written to.
     pub upload: Option<PathBuf>,
@@ -89,6 +91,7 @@ pub fn read_with(
         method: method.into(),
         path: target.split('?').next().unwrap_or_default().into(),
         cookie: None,
+        language: None,
         form: Vec::new(),
         upload: None,
     };
@@ -111,6 +114,7 @@ pub fn read_with(
                     .filter(|b| !b.is_empty() && b.len() <= 200);
             }
             "cookie" => request.cookie = Some(value.trim().into()),
+            "accept-language" => request.language = Some(value.trim().into()),
             _ => {}
         }
     }

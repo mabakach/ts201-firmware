@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::http::{Request, Response};
+use crate::i18n::{t, ta, Msg};
 use crate::update::package::{check, Package};
 
 use super::{html, network, page, redirect, system, State};
@@ -31,61 +32,64 @@ pub fn remove_packages(state: &State) {
 fn installed(state: &State, key: &str) -> String {
     let release = fs::read_to_string(state.root.join("usr/share/ts201/release")).unwrap_or_default();
     let found = release.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('\t'));
-    found.unwrap_or("unbekannt").to_string()
+    found.unwrap_or("?").to_string()
 }
 
 /// The section of the system page.
 pub fn section(state: &State, csrf: &str) -> String {
-    let mut body = "<h2>Aktualisieren</h2>\n<div class=\"panel\">".to_string();
+    let mut body = format!("<h2>{}</h2>\n<div class=\"panel\">", t("k.update.title"));
     if let Some(error) = &state.update_error {
-        body.push_str(&html::message(&format!("Die Aktualisierung ist gescheitert: {error}")));
+        // The reason is a message of its own, in the same language.
+        body.push_str(&format!("<p role=\"alert\"><strong>{}</strong></p>\n",
+            t("k.update.failed") + " " + &error.html()));
     }
-    body.push_str(&format!("<p>Installiert: {}</p>\n", html::escape(&installed(state, "version"))));
+    body.push_str(&format!("<p>{} {}</p>\n",
+        t("k.update.installed"), html::escape(&installed(state, "version"))));
     // The file is the last field: the token has to arrive before it.
-    body.push_str(&html::upload_form("/update", csrf,
-        "<label>Update-Paket (ts201-….update) <input type=\"file\" name=\"package\" accept=\".update\" \
-         required></label>\n<button>Hochladen und prüfen</button>"));
+    body.push_str(&html::upload_form("/update", csrf, &format!(
+        "<label>{} <input type=\"file\" name=\"package\" accept=\".update\" \
+         required></label>\n<button>{}</button>", t("k.update.file"), t("k.update.upload"))));
     body.push_str("</div>");
     body
 }
 
 pub fn running() -> Response {
-    page(200, "Aktualisieren",
-         "<p>Das Gerät wird aktualisiert. Nicht ausschalten; nach einigen Minuten neu laden.</p>")
+    page(200, &t("k.update.title"), &format!("<p>{}</p>", t("k.update.running")))
 }
 
 fn versions(state: &State, found: &Package, csrf: &str, notice: &str) -> Response {
-    let row = |label: &str, version: &str, built: &str| {
-        format!("<dt>{label}</dt><dd>{} vom {}</dd>", html::escape(version), html::escape(built))
-    };
+    let row = |label: &str, text: String| format!("<dt>{label}</dt><dd>{text}</dd>");
     // What is shown here is what may be installed.
     let shown = format!(
         "<input type=\"hidden\" name=\"version\" value=\"{}\">\
-         <input type=\"hidden\" name=\"built\" value=\"{}\"><button class=\"danger\">Installieren</button>",
+         <input type=\"hidden\" name=\"built\" value=\"{}\"><button class=\"danger\">{}</button>",
         html::escape(&found.version),
-        html::escape(&found.built)
+        html::escape(&found.built),
+        t("k.update.install")
     );
     let body = format!(
         "{}<div class=\"panel\"><dl>{}{}</dl>\n\
-         <p><strong>Nicht ausschalten. Fällt während des Schreibens der Strom aus, braucht das Gerät \
-         das serielle Kabel.</strong></p>\n{}{}</div>",
-        html::message(notice),
-        row("Installiert", &installed(state, "version"), &installed(state, "built")),
-        row("Neu", &found.version, &found.built),
+         <p><strong>{}</strong></p>\n{}{}</div>",
+        notice,
+        row(&t("k.update.row_installed"), ta("k.update.version_built",
+            &[&installed(state, "version"), &installed(state, "built")])),
+        row(&t("k.update.row_new"), ta("k.update.version_built", &[&found.version, &found.built])),
+        t("k.update.warning"),
         html::form("/update/install", csrf, &shown),
-        html::form("/update/discard", csrf, "<button class=\"quiet\">Verwerfen</button>"),
+        html::form("/update/discard", csrf,
+                   &format!("<button class=\"quiet\">{}</button>", t("k.update.discard"))),
     );
-    page(200, "Aktualisieren", &body)
+    page(200, &t("k.update.title"), &body)
 }
 
-fn refused(state: &State, csrf: &str, message: &str) -> Response {
+fn refused(state: &State, csrf: &str, message: &Msg) -> Response {
     system::show(state, csrf, &html::message(message))
 }
 
 /// POST /update, with the file already written.
 pub fn upload(state: &mut State, request: &Request, csrf: &str, now: Instant) -> Response {
     let Some(path) = request.upload.as_deref() else {
-        return refused(state, csrf, "Keine Datei ausgewählt.");
+        return refused(state, csrf, &Msg::new("k.update.no_file", &[]));
     };
     match check(path) {
         Ok(found) => {
@@ -99,18 +103,19 @@ pub fn upload(state: &mut State, request: &Request, csrf: &str, now: Instant) ->
     }
 }
 
-fn start(state: &mut State, request: &Request, csrf: &str, path: &Path) -> Result<Response, String> {
+fn start(state: &mut State, request: &Request, csrf: &str, path: &Path) -> Result<Response, Msg> {
     state.idle()?;
     if network::pending(state) {
-        return Err("Zuerst die Änderung am Netzwerk bestätigen oder abwarten.".into());
+        return Err(Msg::new("k.network.confirm_first", &[]));
     }
     let found = check(path)?;
     if (found.version.as_str(), found.built.as_str()) != (request.field("version"), request.field("built")) {
-        let notice = "Inzwischen wurde ein anderes Paket hochgeladen. Bitte nochmals prüfen.";
-        return Ok(versions(state, &found, csrf, notice));
+        let notice = html::message(&Msg::new("k.update.other_package", &[]));
+        return Ok(versions(state, &found, csrf, &notice));
     }
     let private = install_path(state);
-    fs::rename(path, &private).map_err(|e| format!("Das Paket lässt sich nicht bereitstellen: {e}"))?;
+    fs::rename(path, &private)
+        .map_err(|e| Msg::new("k.update.prepare_failed", &[&e.to_string()]))?;
     if let Err(message) = state.system.install(&private) {
         let _ = fs::rename(&private, path);
         return Err(message);

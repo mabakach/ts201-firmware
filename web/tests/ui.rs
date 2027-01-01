@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use ts201_web::config::{default_address, parse, Config};
 use ts201_web::http::{Request, Response};
+use ts201_web::i18n::Msg;
 use ts201_web::storage::{Disk, Health, Inventory, Mode, Smart, Volume};
 use ts201_web::ui::{handle_at, html, Action, State, System};
 
@@ -32,7 +33,7 @@ impl System for Fake {
         Ok(format!("$6${salt}$of:{password}"))
     }
 
-    fn apply(&self) -> Result<Vec<String>, Vec<String>> {
+    fn apply(&self) -> Result<Vec<Msg>, Vec<Msg>> {
         self.0.lock().unwrap().push("apply".into());
         Ok(vec![])
     }
@@ -69,34 +70,34 @@ impl System for Fake {
         Smart::Failed
     }
 
-    fn usage(&self, _volume: u8) -> Option<(String, u8)> {
-        Some(("12G von 1.8T".into(), 42))
+    fn usage(&self, _volume: u8) -> Option<(String, String, u8)> {
+        Some(("12G".into(), "1.8T".into(), 42))
     }
 
     fn now(&self) -> String {
         "2026-01-02 03:04".into()
     }
 
-    fn set_time(&self, time: &str) -> Result<(), String> {
+    fn set_time(&self, time: &str) -> Result<(), Msg> {
         self.0.lock().unwrap().push(format!("time {time}"));
         Ok(())
     }
 
-    fn power(&self, reboot: bool) -> Result<(), String> {
+    fn power(&self, reboot: bool) -> Result<(), Msg> {
         self.0.lock().unwrap().push(format!("power reboot={reboot}"));
         Ok(())
     }
 
-    fn install(&self, package: &Path) -> Result<(), String> {
+    fn install(&self, package: &Path) -> Result<(), Msg> {
         self.0.lock().unwrap().push(format!("install {}", package.file_name().unwrap().to_string_lossy()));
         match self.4.load(Ordering::Relaxed) {
-            true => Err("Das System läuft nicht aus dem Flash.".into()),
+            true => Err(Msg::new("k.update.not_flash", &[])),
             false => Ok(()),
         }
     }
 
-    fn install_failure(&self) -> Option<String> {
-        self.5.lock().unwrap().take()
+    fn install_failure(&self) -> Option<Msg> {
+        self.5.lock().unwrap().take().map(Msg::raw)
     }
 
     fn set_password(&self, user: &str, password: &str) -> Result<(), String> {
@@ -115,6 +116,8 @@ struct Browser {
     now: Instant,
     /// The file the next request brings.
     upload: Option<PathBuf>,
+    /// What Accept-Language says.
+    language: &'static str,
 }
 
 impl Browser {
@@ -126,11 +129,12 @@ impl Browser {
         fs::write(&file, config).unwrap();
         let calls = Fake::default();
         let state = State::new(file, root.clone(), Box::new(calls.clone()));
-        Browser { state, calls, root, cookie: None, csrf: String::new(), now: Instant::now(), upload: None }
+        Browser { state, calls, root, cookie: None, csrf: String::new(), now: Instant::now(), upload: None, language: "de" }
     }
 
     fn send(&mut self, method: &str, path: &str, form: Vec<(String, String)>) -> Response {
-        let request = Request { method: method.into(), path: path.into(), cookie: self.cookie.clone(), form, upload: self.upload.take() };
+        let request = Request { method: method.into(), path: path.into(), cookie: self.cookie.clone(),
+                                language: Some(self.language.into()), form, upload: self.upload.take() };
         let response = handle_at(&mut self.state, &request, self.now);
         for (name, value) in &response.headers {
             if *name == "Set-Cookie" {
@@ -179,7 +183,7 @@ fn location(response: &Response) -> (u16, &str) {
 #[test]
 fn text_is_escaped() {
     assert_eq!(html::escape("<a b=\"&'\">"), "&lt;a b=&quot;&amp;&#39;&quot;&gt;");
-    assert!(html::page("<t>", "<p>body</p>").contains("&lt;t&gt;"));
+    assert!(html::message(&ts201_web::i18n::Msg::raw("<t>")).contains("&lt;t&gt;"));
 }
 
 #[test]
@@ -957,7 +961,7 @@ fn installieren_bei_laufender_plattenaktion_abgelehnt() {
 fn upload_request(browser: &Browser) -> Request {
     Request {
         method: "POST".into(), path: "/update".into(), cookie: browser.cookie.clone(),
-        form: vec![("csrf".into(), browser.csrf.clone())], upload: None,
+        language: None, form: vec![("csrf".into(), browser.csrf.clone())], upload: None,
     }
 }
 
@@ -1065,4 +1069,55 @@ fn gescheiterte_installation_gibt_den_speicher_frei() {
     *browser.calls.5.lock().unwrap() = Some("kaputt".into());
     browser.state.tick(browser.now);
     assert!(!path.exists() && !path.with_file_name("ts201-install.pkg").exists());
+}
+
+#[test]
+fn the_language_follows_the_browser_until_chosen() {
+    let mut browser = Browser::new("language", "");
+    browser.language = "fr";
+    let body = browser.get("/setup").body;
+    assert!(body.contains("<html lang=\"en\">") && body.contains("Setup"), "{body}");
+    assert!(body.contains("action=\"/language\""), "{body}");
+    assert_eq!(location(&browser.post("/language", &[("language", "de"), ("back", "/setup")])), (303, "/setup"));
+    let body = browser.get("/setup").body;
+    assert!(body.contains("<html lang=\"de\">") && body.contains("Einrichtung"), "{body}");
+    // Only a language there is goes into the cookie.
+    let response = browser.post("/language", &[("language", "x\r\nSet-Cookie: a=b"), ("back", "/setup")]);
+    assert!(response.headers.iter().all(|h| h.0 != "Set-Cookie"));
+}
+
+/// No placeholder and no key is left on any page, in any language.
+#[test]
+fn every_page_is_translated() {
+    for language in ["de", "en"] {
+        let mut browser = Browser::new(&format!("all-{language}"), PEOPLE);
+        browser.language = language;
+        let mut bodies = vec![browser.get("/setup").body];
+        browser.set_up();
+        for path in ["/", "/network", "/users", "/shares", "/storage", "/system", "/info", "/nichts"] {
+            bodies.push(browser.get(path).body);
+        }
+        bodies.push(browser.post("/storage/destroy", &[("volume", "1")]).body);
+        bodies.push(browser.post("/system/power", &[("action", "reboot")]).body);
+        bodies.push(browser.post("/system/clock", &[("time", "x")]).body);
+        bodies.push(browser.post("/network", &[("hostname", "a b"), ("mode", "dhcp")]).body);
+        for body in bodies {
+            assert!(!body.contains("<!--") && !body.contains(">k."), "{language}: {body}");
+        }
+    }
+}
+
+#[test]
+fn the_word_that_erases_is_the_one_of_the_language() {
+    let mut browser = Browser::logged_in("word", "");
+    browser.language = "en";
+    let page = browser.post("/storage/destroy", &[("volume", "1")]);
+    assert!(page.body.contains("DELETE"), "{}", page.body);
+    let token = once(&page);
+    browser.confirm("/storage/destroy", &token, "LÖSCHEN");
+    browser.state.wait();
+    assert!(browser.actions().is_empty());
+    browser.confirm("/storage/destroy", &token, "DELETE");
+    browser.state.wait();
+    assert_eq!(browser.actions().len(), 1);
 }

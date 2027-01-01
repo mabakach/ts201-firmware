@@ -3,47 +3,50 @@
 use crate::apply;
 use crate::config::{valid_name, Config, Share, User};
 use crate::http::{Request, Response};
+use crate::i18n::{t, Msg};
 
 use super::{auth, html, network, page, State};
 
 /// Change the file and make the system follow. Returns the warnings of apply.
 pub fn change(
     state: &mut State,
-    edit: impl FnOnce(&mut Config) -> Result<(), String>,
-) -> Result<Vec<String>, String> {
+    edit: impl FnOnce(&mut Config) -> Result<(), Msg>,
+) -> Result<Vec<Msg>, Msg> {
     // Taking the network change back would take this one with it.
     if network::pending(state) {
-        return Err("Zuerst die neuen Netzeinstellungen bestätigen oder abwarten.".into());
+        return Err(Msg::new("k.network.confirm_first", &[]));
     }
     state.idle()?;
-    let mut config = apply::load(&state.config).map_err(|errors| errors.join("; "))?;
+    let mut config = apply::load(&state.config).map_err(Msg::join)?;
     edit(&mut config)?;
     state.save(&config)?;
     state.remember()?;
-    state.system.apply().map_err(|errors| errors.join("; "))
+    state.system.apply().map_err(Msg::join)
 }
 
 /// The names go into section headers: nothing else may pass.
-fn checked(name: &str) -> Result<String, String> {
+fn checked(name: &str) -> Result<String, Msg> {
     if valid_name(name) {
         return Ok(name.into());
     }
-    Err("Name: Kleinbuchstabe, dann Kleinbuchstaben, Ziffern, _ oder -, höchstens 32.".into())
+    Err(Msg::new("k.user.name_rule", &[]))
 }
 
-fn notices(result: Result<Vec<String>, String>) -> String {
+fn notices(result: Result<Vec<Msg>, Msg>) -> String {
     match result {
         Ok(warnings) => {
-            let list: String = warnings.iter().map(|w| format!("<li>{}</li>", html::escape(w))).collect();
-            format!("<p>Gespeichert.</p>\n<ul>{list}</ul>\n")
+            let list: String = warnings.iter().map(|w| format!("<li>{}</li>", w.html())).collect();
+            format!("<p>{}</p>\n<ul>{list}</ul>\n", t("k.common.saved"))
         }
         Err(message) => html::message(&message),
     }
 }
 
-fn password_fields() -> &'static str {
-    "<label>Passwort <input type=\"password\" name=\"password\" autocomplete=\"new-password\" required></label>\n\
-     <label>Wiederholen <input type=\"password\" name=\"repeat\" autocomplete=\"new-password\" required></label>\n"
+fn password_fields() -> String {
+    format!(
+        "<label>{} <input type=\"password\" name=\"password\" autocomplete=\"new-password\" required></label>\n\
+         <label>{} <input type=\"password\" name=\"repeat\" autocomplete=\"new-password\" required></label>\n",
+        t("k.common.password"), t("k.common.repeat"))
 }
 
 fn hidden(name: &str) -> String {
@@ -58,28 +61,28 @@ pub fn users(state: &State, csrf: &str, notice: &str) -> Response {
         body.push_str(&format!(
             "<h2>{name}</h2>\n<div class=\"panel\">{}{}</div>",
             html::form("/users/password", csrf, &format!(
-                "{}{}<button>Passwort setzen</button>", hidden(&user.name), password_fields())),
+                "{}{}<button>{}</button>", hidden(&user.name), password_fields(), t("k.user.set_password"))),
             html::form("/users/delete", csrf, &format!(
-                "{}<button class=\"danger\">Benutzer löschen</button>", hidden(&user.name))),
+                "{}<button class=\"danger\">{}</button>", hidden(&user.name), t("k.user.delete"))),
         ));
     }
-    body.push_str("<h2>Neuer Benutzer</h2>\n<div class=\"panel\">");
+    body.push_str(&format!("<h2>{}</h2>\n<div class=\"panel\">", t("k.user.new")));
     body.push_str(&html::form("/users/add", csrf, &format!(
-        "<label>Name <input name=\"name\" required></label>\n{}<button>Benutzer anlegen</button>",
-        password_fields())));
+        "<label>{} <input name=\"name\" required></label>\n{}<button>{}</button>",
+        t("k.common.name"), password_fields(), t("k.user.create"))));
     body.push_str("</div>");
-    page(200, "Benutzer", &body)
+    page(200, &t("k.nav.users"), &body)
 }
 
-fn new_password(request: &Request) -> Result<&str, String> {
+fn new_password(request: &Request) -> Result<&str, Msg> {
     let password = request.field("password");
     match auth::unfit(password, request.field("repeat")) {
-        Some(reason) => Err(reason.into()),
+        Some(reason) => Err(reason),
         None => Ok(password),
     }
 }
 
-fn add(state: &mut State, request: &Request) -> Result<Vec<String>, String> {
+fn add(state: &mut State, request: &Request) -> Result<Vec<Msg>, Msg> {
     let name = checked(request.field("name"))?;
     let password = new_password(request)?;
     let warnings = change(state, |config| {
@@ -92,18 +95,18 @@ fn add(state: &mut State, request: &Request) -> Result<Vec<String>, String> {
     Ok(warnings)
 }
 
-fn password(state: &mut State, request: &Request) -> Result<Vec<String>, String> {
+fn password(state: &mut State, request: &Request) -> Result<Vec<Msg>, Msg> {
     state.idle()?;
     let name = request.field("name");
-    let config = apply::load(&state.config).map_err(|errors| errors.join("; "))?;
+    let config = apply::load(&state.config).map_err(Msg::join)?;
     if !config.users.iter().any(|u| u.name == name) {
-        return Err("Diesen Benutzer gibt es nicht.".into());
+        return Err(Msg::new("k.user.unknown", &[]));
     }
     state.system.set_password(name, new_password(request)?)?;
     Ok(Vec::new())
 }
 
-fn delete_user(state: &mut State, request: &Request) -> Result<Vec<String>, String> {
+fn delete_user(state: &mut State, request: &Request) -> Result<Vec<Msg>, Msg> {
     let name = request.field("name");
     change(state, |config| {
         config.users.retain(|u| u.name != name);
@@ -127,9 +130,9 @@ pub fn submit_user(state: &mut State, request: &Request, csrf: &str) -> Response
 fn share_form(config: &Config, share: Option<&Share>, csrf: &str) -> String {
     let name = match share {
         Some(share) => hidden(&share.name),
-        None => "<label>Name <input name=\"name\" required></label>\n".into(),
+        None => format!("<label>{} <input name=\"name\" required></label>\n", t("k.common.name")),
     };
-    let select = |field: &str, label: &str, choices: &[(&str, &str)], chosen: &str| {
+    let select = |field: &str, label: &str, choices: &[(&str, String)], chosen: &str| {
         let options: String = choices
             .iter()
             .map(|(value, text)| {
@@ -140,18 +143,19 @@ fn share_form(config: &Config, share: Option<&Share>, csrf: &str) -> String {
         format!("<label>{label} <select name=\"{field}\">{options}</select></label>\n")
     };
     let volume = share.map_or(1, |s| s.volume).to_string();
-    let mut fields = name + &select("volume", "Volume", &[("1", "vol1"), ("2", "vol2")], &volume);
+    let volumes = [("1", "vol1".into()), ("2", "vol2".into())];
+    let mut fields = name + &select("volume", &t("k.share.volume"), &volumes, &volume);
     for user in &config.users {
         let access = match share {
             Some(s) if s.rw.contains(&user.name) => "rw",
             Some(s) if s.ro.contains(&user.name) => "ro",
             _ => "-",
         };
-        let choices = [("-", "kein Zugriff"), ("ro", "lesen"), ("rw", "lesen und schreiben")];
+        let choices = [("-", t("k.share.none")), ("ro", t("k.share.read")), ("rw", t("k.share.write"))];
         fields.push_str(&select(
             &format!("user_{}", html::escape(&user.name)), &html::escape(&user.name), &choices, access));
     }
-    fields.push_str("<button>Speichern</button>");
+    fields.push_str(&format!("<button>{}</button>", t("k.common.save")));
     html::form("/shares/save", csrf, &fields)
 }
 
@@ -164,22 +168,23 @@ pub fn shares(state: &State, csrf: &str, notice: &str) -> Response {
                 html::escape(&share.name),
                 share_form(&config, Some(share), csrf),
                 html::form("/shares/delete", csrf, &format!(
-                    "{}<button class=\"danger\">Freigabe löschen</button> (die Dateien bleiben)", hidden(&share.name))),
+                    "{}<button class=\"danger\">{}</button> {}",
+                    hidden(&share.name), t("k.share.delete"), t("k.share.files_stay"))),
             ));
         }
-        body.push_str("<h2>Neue Freigabe</h2>\n<div class=\"panel\">");
+        body.push_str(&format!("<h2>{}</h2>\n<div class=\"panel\">", t("k.share.new")));
         body.push_str(&share_form(&config, None, csrf));
         body.push_str("</div>");
     }
-    page(200, "Freigaben", &body)
+    page(200, &t("k.nav.shares"), &body)
 }
 
-fn save_share(state: &mut State, request: &Request) -> Result<Vec<String>, String> {
+fn save_share(state: &mut State, request: &Request) -> Result<Vec<Msg>, Msg> {
     let name = checked(request.field("name"))?;
     let volume = match request.field("volume") {
         "1" => 1,
         "2" => 2,
-        _ => return Err("Volume: 1 oder 2.".into()),
+        _ => return Err(Msg::new("k.share.volume_rule", &[])),
     };
     change(state, |config| {
         let users = |access: &str| {
