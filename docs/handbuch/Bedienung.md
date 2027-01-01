@@ -101,7 +101,7 @@ Unter „System“:
 
 ## Aktualisieren
 
-> In QEMU geprüft, am Gerät noch nicht. Solange das so ist, das serielle Kabel nicht weglegen.
+> Am 01.01.2027 am Gerät geprüft: auf eine neuere und eine ältere Version, und mit eingehängtem RAID 1. Fehlerfälle beim Schreiben (Stromausfall, defekter Sektor) sind am Gerät nicht erprobt.
 
 Kernel und System werden zusammen mit einer Datei `ts201-<Version>.update` ersetzt. [Bauen](Image-bauen.md#image-fürs-flash) erzeugt sie.
 

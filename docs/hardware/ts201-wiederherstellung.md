@@ -69,6 +69,8 @@ Zwischen Schritt 1 und 5 startet das Gerät nicht selbständig: Der QNAP-Kernel 
 
 ## Neue Version per Kabel
 
+So am 01.01.2027 am Gerät durchgeführt.
+
 Für ein schon installiertes Gerät, wenn das [Update über die Weboberfläche](../handbuch/Bedienung.md#aktualisieren) nicht geht. Noch nötig beim Wechsel von 0.1.0 auf 0.2.0, weil 0.1.0 Kernel und System schreibschützt.
 
 1. `rootfs.squashfs` in den Bereich System schreiben.

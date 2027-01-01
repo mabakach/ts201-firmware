@@ -27,7 +27,7 @@ Verbindung zu QNAP.
 | Überwachung der Platten (`storage status`, Systemprotokoll, rote LED) | geprüft, ohne LED | ungeprüft |
 | Status-LED grün, Neustart, Ausschalten | nicht nachgebildet | geprüft |
 | Flash sichern und schreiben per Kabel | nicht nachgebildet | geprüft |
-| [Update über die Weboberfläche](docs/handbuch/Bedienung.md#aktualisieren) | geprüft | ungeprüft |
+| [Update über die Weboberfläche](docs/handbuch/Bedienung.md#aktualisieren), auch mit eingehängtem RAID 1 | geprüft | geprüft |
 | Zurück zu QNAP | nicht nachgebildet | ungeprüft |
 
 Ausführliche Dokumentation: [Handbuch](docs/handbuch/README.md). Entwurf und Pläne
