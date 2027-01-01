@@ -10,7 +10,7 @@ body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.5 system-ui,
 header{background:var(--bar);color:var(--bar-ink)}
 .bar{--control:2.1rem;max-width:48rem;margin:0 auto;padding:.75rem 1rem 0;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
 .bar.alone{padding-bottom:.75rem}
-.device{font-weight:700;font-size:1.15rem;margin-right:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.device{flex:1 1 0;font-weight:700;font-size:1.15rem;min-width:4rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tools{display:flex;gap:.5rem}
 .bar form{margin:0}
 .bar button{height:var(--control);margin:0;padding:0 .7rem;font-size:.9rem;white-space:nowrap;background:none;color:var(--bar-ink);border-color:#ffffff40}
@@ -78,7 +78,8 @@ button.full{background:var(--bad);color:var(--surface)}
 [role=alert]{border:1px solid var(--warn);border-left-width:6px;background:var(--surface);border-radius:6px;padding:.7rem 1rem;margin:0 0 1rem}
 table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line)}
 th,td{text-align:left;padding:.5rem 1rem;border-top:1px solid var(--line);overflow-wrap:anywhere}
-thead th{border-top:0;background:var(--head)}
+thead th{border-top:0;background:var(--head);overflow-wrap:normal}
+.dots{display:flex;flex-wrap:wrap;gap:.25rem .9rem}
 dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.35rem 2rem;margin:0}
 dt{color:var(--dim)}
 dd{margin:0;font-weight:600;overflow-wrap:anywhere}

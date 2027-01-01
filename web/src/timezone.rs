@@ -65,7 +65,7 @@ pub fn rule(name: &str) -> Option<&'static str> {
 /// times after the last one.
 pub fn tzif(rule: &str) -> Vec<u8> {
     let mut data = Vec::new();
-    let mut header = |data: &mut Vec<u8>, changes: u32| {
+    let header = |data: &mut Vec<u8>, changes: u32| {
         data.extend_from_slice(b"TZif2");
         data.extend_from_slice(&[0; 15]);
         // UT and standard indicators, leap seconds, changes, types, letters.

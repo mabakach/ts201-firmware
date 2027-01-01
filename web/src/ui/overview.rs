@@ -136,7 +136,7 @@ fn disks(snapshot: Option<&Snapshot>) -> String {
             format!("<span class=\"state {class}\">{}</span>", disk.name)
         })
         .collect();
-    card("/storage", "k.nav.storage", &drawing, &bays.join(" "))
+    card("/storage", "k.nav.storage", &drawing, &format!("<span class=\"dots\">{}</span>", bays.concat()))
 }
 
 fn system(state: &State, config: &Config) -> String {

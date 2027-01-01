@@ -1313,8 +1313,8 @@ fn the_overview_draws_every_section_with_its_values() {
     };
     for (path, parts) in [
         ("/network", &["192.168.1.7", "1000 Mbit/s"][..]),
-        ("/users", &["2 Benutzer", "0 Gruppen"]),
-        ("/shares", &["2 Freigaben", "photos", "docs"]),
+        ("/users", &["Benutzer: 2", "Gruppen: 0"]),
+        ("/shares", &["Freigaben: 2", "photos", "docs"]),
         ("/storage", &["vol1", "42 %", "vol2", "sda"]),
         ("/system", &["75 %", "1 d 2 h", "SSH an"]),
         ("/info", &["9.8.7"]),
@@ -1337,4 +1337,49 @@ fn the_overview_stands_without_any_value() {
     assert_eq!(page.body.matches("<a class=\"card\"").count(), 6, "{}", page.body);
     assert!(page.body.contains("antworten nicht"), "{}", page.body);
     drop(silent);
+}
+
+/// Not a test: writes the pages to a directory, to look at them in a browser.
+/// TS201_PAGES=<dir> cargo test --test ui -- --ignored pages_for_a_look
+#[test]
+#[ignore]
+fn pages_for_a_look() {
+    let Ok(directory) = std::env::var("TS201_PAGES") else { return };
+    let directory = PathBuf::from(directory);
+    fs::create_dir_all(&directory).unwrap();
+    let key = format!("key = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI{} someone@a-rather-long-host-name\n", "x".repeat(40));
+    let config = format!("hostname = ts201-in-the-basement\n[ssh]\n{key}[user anna]\nuid = 1000\n\
+        [user bartholomew-the-second]\nuid = 1001\n[group family]\nmembers = anna bartholomew-the-second\n\
+        [share photos]\nrw = @family\nro = anna\n[share documents-and-letters]\nvolume = 2\nro = anna\n");
+    for language in ["de", "en"] {
+        let mut browser = Browser::new(&format!("look-{language}"), &config);
+        browser.language = language;
+        let put = |path: &str, text: &str| {
+            let file = browser.root.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        put("sys/class/net/eth0/operstate", "up\n");
+        put("sys/class/net/eth0/speed", "1000\n");
+        put("proc/meminfo", "MemTotal: 125000 kB\nMemAvailable: 80000 kB\n");
+        put("proc/uptime", "93784.12 100.00\n");
+        put("usr/share/ts201/release",
+            "version\t0.3.0 (abcdef1-geändert)\nbuilt\t2027-01-01 10:00 UTC\npackage\tlinux\t6.18.71\n\
+             package\tsmartmontools\t7.5\npackage\tlibcap-with-a-long-name\t2.76-rc1+git20260101\n");
+        let mut pages = vec![("setup", browser.get("/setup").body)];
+        browser.set_up();
+        for (name, path) in [("overview", "/"), ("network", "/network"), ("users", "/users"),
+                             ("user-new", "/users/new"), ("group", "/groups/edit/family"),
+                             ("shares", "/shares"), ("share", "/shares/edit/photos"), ("storage", "/storage"),
+                             ("disk", "/storage/disk/sda"), ("system", "/system"), ("info", "/info")] {
+            pages.push((name, browser.get(path).body));
+        }
+        pages.push(("erase", browser.post("/storage/destroy", &[("volume", "1")]).body));
+        pages.push(("delete", browser.post("/users/delete", &[("name", "anna")]).body));
+        browser.post("/logout", &[]);
+        pages.push(("login", browser.get("/login").body));
+        for (name, body) in pages {
+            fs::write(directory.join(format!("{language}-{name}.html")), body).unwrap();
+        }
+    }
 }
