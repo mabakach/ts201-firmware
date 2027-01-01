@@ -90,7 +90,7 @@ Unter „Platten“ stehen Platten mit SMART-Zustand und die Volumes mit Zustand
 
 „Details“ bei einer Platte zeigt Modell, Seriennummer, Firmware, Temperatur, Betriebsstunden, Einschaltvorgänge, umgelagerte, ausstehende und nicht korrigierbare Sektoren mit Einordnung, die Attributtabelle und frühere Selbsttests. Angestossen werden Selbsttests dort nicht.
 
-Haben sich die Platten seit der Bestätigungsseite geändert, wird nichts gelöscht; die Aktion ist dann neu auszulösen. Antwortet eine Platte nicht innert 20 Sekunden, meldet die Seite „Die Platten antworten nicht“.
+Haben sich die Platten seit der Bestätigungsseite geändert, wird nichts gelöscht; die Aktion ist dann neu auszulösen. Die Seiten warten nicht auf die Platten: Dauert die Abfrage länger als eine Sekunde, steht dort „Die Platten werden abgefragt“ und die Seite lädt sich selbst neu. Nach 20 Sekunden ohne Antwort meldet sie „Die Platten antworten nicht“.
 
 Oben rechts lässt sich die Darstellung wählen: „Auto“ folgt dem Betriebssystem, „Hell“ und „Dunkel“ übersteuern es. Die Wahl gilt je Browser (Cookie).
 

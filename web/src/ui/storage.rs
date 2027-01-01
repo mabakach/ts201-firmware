@@ -1,7 +1,7 @@
 //! Disks and volumes. Whatever erases is shown once more, has to be confirmed
 //! with a word and runs in the background.
 
-use std::sync::mpsc::{channel, Receiver};
+use super::question::Question;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -26,11 +26,12 @@ pub enum Action {
 pub struct Jobs {
     /// Actions shown for confirmation: token, action, the disks as listed.
     offered: Vec<(String, Action, String)>,
-    /// A question to the disks that is still unanswered.
-    probe: Option<Receiver<Result<Snapshot, String>>>,
+    /// What is on the disks, without and with their health and usage.
+    plain: Question<Result<Inventory, String>>,
+    full: Question<Result<Snapshot, String>>,
     /// The same for the pages of single disks, by name: a silent disk does not
     /// hide the others.
-    detail: Vec<(String, Receiver<String>)>,
+    detail: Vec<(String, Question<String>)>,
     /// What the disks last said about their health, and when.
     health: Vec<(String, Instant, Smart)>,
     running: Option<JoinHandle<Result<(), String>>>,
@@ -51,6 +52,10 @@ impl Jobs {
         if let Some(job) = self.running.take() {
             let result = job.join().unwrap_or_else(|_| Err("aborted".into()));
             self.failure = result.err();
+            // The disks are not what they were.
+            self.plain = Default::default();
+            self.full = Default::default();
+            self.detail.clear();
         }
     }
 }
@@ -97,21 +102,48 @@ pub(super) struct Snapshot {
 /// How long the start page relies on what a disk said about its health.
 const HEALTH_AGE: Duration = Duration::from_secs(15 * 60);
 const SILENT: &str = "k.storage.silent";
+const ASKING: &str = "k.storage.asking";
 
-/// Ask the disks, but not for ever: a dying one blocks its commands for
-/// minutes, and every page waits for this one. The question goes on in its own
-/// thread; no second one starts while it is unanswered.
-pub(super) fn probe(state: &mut State, details: bool) -> Result<Snapshot, Msg> {
-    query(state, details, Vec::new())
+/// What a page says while it has no answer.
+fn waiting(state: &State, asked: Instant) -> Msg {
+    Msg::new(if asked.elapsed() < state.silent_after { ASKING } else { SILENT }, &[])
 }
 
-/// For the start page: like the details, but a disk is asked for its health
-/// only when the last answer is old, so that a look at it does not wake them.
+/// A page without its answer loads itself again, until the disk counts as
+/// silent.
+pub(super) fn reload(mut response: Response, error: &Msg) -> Response {
+    if error.html() == Msg::new(ASKING, &[]).html() {
+        response.headers.push(("Refresh", "2".into()));
+    }
+    response
+}
+
+/// What is on the disks. Nobody waits long: a dying disk blocks its commands
+/// for minutes.
+fn inventory(state: &mut State, wait: Duration) -> Result<&Inventory, Msg> {
+    let system = state.system.clone();
+    let silent_after = state.silent_after;
+    match state.jobs.plain.ask(wait, move || system.inventory()) {
+        Ok(found) => found.as_ref().map_err(|error| Msg::raw(error.clone())),
+        Err(asked) => {
+            let key = if asked.elapsed() < silent_after { ASKING } else { SILENT };
+            Err(Msg::new(key, &[]))
+        }
+    }
+}
+
+/// The inventory with health and usage.
+pub(super) fn probe(state: &mut State) -> Result<Snapshot, Msg> {
+    snapshot(state, Vec::new())
+}
+
+/// For the start page: a disk is asked for its health only when the last
+/// answer is old, so that a look at it does not wake them.
 pub(super) fn glance(state: &mut State, now: Instant) -> Result<Snapshot, Msg> {
     state.jobs.health.retain(|(_, asked, _)| now.saturating_duration_since(*asked) < HEALTH_AGE);
     let known: Vec<(String, Smart)> =
         state.jobs.health.iter().map(|(name, _, health)| (name.clone(), *health)).collect();
-    let snapshot = query(state, true, known)?;
+    let snapshot = snapshot(state, known)?;
     for (disk, health) in snapshot.found.disks.iter().zip(&snapshot.health) {
         if !state.jobs.health.iter().any(|(name, ..)| *name == disk.name) {
             state.jobs.health.push((disk.name.clone(), now, *health));
@@ -121,71 +153,50 @@ pub(super) fn glance(state: &mut State, now: Instant) -> Result<Snapshot, Msg> {
 }
 
 /// `known` is not asked again.
-fn query(state: &mut State, details: bool, known: Vec<(String, Smart)>) -> Result<Snapshot, Msg> {
-    if state.jobs.probe.as_ref().is_some_and(|answer| answer.try_recv().is_err()) {
-        return Err(Msg::new(SILENT, &[]));
-    }
+fn snapshot(state: &mut State, known: Vec<(String, Smart)>) -> Result<Snapshot, Msg> {
     let system = state.system.clone();
-    let (send, answer) = channel();
-    std::thread::spawn(move || {
-        let snapshot = system.inventory().map(|found| {
-            let mut health = Vec::new();
-            let mut usage = Vec::new();
-            if details {
-                health = found
-                    .disks
-                    .iter()
-                    .map(|disk| match known.iter().find(|(name, _)| *name == disk.name) {
-                        Some((_, health)) => *health,
-                        None => system.health(&disk.name),
-                    })
-                    .collect();
-                usage = found.volumes.iter().map(|v| system.usage(v.index)).collect();
-            }
+    let question = move || {
+        system.inventory().map(|found| {
+            let health = found
+                .disks
+                .iter()
+                .map(|disk| match known.iter().find(|(name, _)| *name == disk.name) {
+                    Some((_, health)) => *health,
+                    None => system.health(&disk.name),
+                })
+                .collect();
+            let usage = found.volumes.iter().map(|v| system.usage(v.index)).collect();
             Snapshot { found, health, usage }
-        });
-        let _ = send.send(snapshot);
-    });
-    match answer.recv_timeout(state.probe_limit) {
-        Ok(snapshot) => {
-            state.jobs.probe = None;
-            snapshot.map_err(Msg::raw)
-        }
-        Err(_) => {
-            state.jobs.probe = Some(answer);
-            Err(Msg::new(SILENT, &[]))
-        }
+        })
+    };
+    if let Err(asked) = state.jobs.full.ask(state.probe_limit, question) {
+        return Err(waiting(state, asked));
     }
+    state.jobs.full.take().expect("just answered").map_err(Msg::raw)
 }
 
 /// The disk of this name, if there is one.
 pub(super) fn find_disk(state: &mut State, name: &str) -> Result<Option<String>, Msg> {
-    let found = probe(state, false)?.found;
+    let found = inventory(state, state.probe_limit)?;
     Ok(found.disks.iter().find(|d| d.name == name).map(disk_text))
 }
 
-/// Ask one disk for all it knows, with the same limit as probe.
+/// Ask one disk for all it knows.
 pub(super) fn details(state: &mut State, name: &str) -> Result<String, Msg> {
-    let silent = || Msg::new(SILENT, &[]);
-    if let Some(at) = state.jobs.detail.iter().position(|pending| pending.0 == name) {
-        if state.jobs.detail[at].1.try_recv().is_err() {
-            return Err(silent());
-        }
-        state.jobs.detail.remove(at);
-    }
     let system = state.system.clone();
-    let asked = name.to_string();
-    let (send, answer) = channel();
-    std::thread::spawn(move || {
-        let _ = send.send(system.smart(&asked));
-    });
-    match answer.recv_timeout(state.probe_limit) {
-        Ok(text) => Ok(text),
-        Err(_) => {
-            state.jobs.detail.push((name.to_string(), answer));
-            Err(silent())
+    let asked_for = name.to_string();
+    let at = match state.jobs.detail.iter().position(|(disk, _)| disk == name) {
+        Some(at) => at,
+        None => {
+            state.jobs.detail.push((name.to_string(), Question::default()));
+            state.jobs.detail.len() - 1
         }
+    };
+    let question = &mut state.jobs.detail[at].1;
+    if let Err(asked) = question.ask(state.probe_limit, move || system.smart(&asked_for)) {
+        return Err(waiting(state, asked));
     }
+    Ok(state.jobs.detail[at].1.take().expect("just answered"))
 }
 
 fn free(found: &Inventory) -> impl Iterator<Item = &Disk> {
@@ -270,9 +281,9 @@ fn overview(state: &mut State, csrf: &str, message: Option<Msg>) -> Response {
     if let Some(failure) = &state.jobs.failure {
         body.push_str(&html::message(&Msg::new("k.storage.failed_last", &[failure])));
     }
-    let Snapshot { found, health, usage } = match probe(state, true) {
+    let Snapshot { found, health, usage } = match probe(state) {
         Ok(snapshot) => snapshot,
-        Err(error) => return page(200, &title, &(body + &html::message(&error))),
+        Err(error) => return reload(page(200, &title, &(body + &html::message(&error))), &error),
     };
     body.push_str(&format!("<h2>{}</h2>\n<div class=\"bays\">\n", t("k.storage.installed")));
     for (disk, health) in found.disks.iter().zip(health) {
@@ -416,6 +427,7 @@ fn start(state: &mut State, action: Action) -> Response {
     let system = state.system.clone();
     state.jobs.failure = None;
     // Every page shown before this speaks of the disks as they were.
+    state.jobs.plain.forget();
     state.jobs.offered.clear();
     state.jobs.running = Some(std::thread::spawn(move || {
         let result = system.storage(&action);
@@ -432,9 +444,17 @@ pub fn submit(state: &mut State, request: &Request, csrf: &str) -> Response {
         return conflict("k.storage.already");
     }
     let token = request.field("once");
-    let found = match probe(state, false) {
-        Ok(snapshot) => snapshot.found,
-        Err(error) => return overview(state, csrf, Some(error)),
+    // What erases is decided on what the disks say now.
+    state.jobs.plain.forget();
+    let wait = state.probe_limit * 5;
+    let found = match inventory(state, wait) {
+        Ok(found) => found.clone(),
+        Err(error) => {
+            // No reload here: it would send the form again.
+            let body = format!("{}<p><a href=\"/storage\">{}</a></p>",
+                html::message(&error), t("k.storage.to_disks"));
+            return page(200, &t("k.nav.storage"), &body);
+        }
     };
     if token.is_empty() {
         return match requested(request, &found) {

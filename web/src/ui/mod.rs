@@ -15,6 +15,7 @@ mod info;
 pub mod html;
 mod network;
 mod overview;
+mod question;
 mod shares;
 mod smart;
 mod storage;
@@ -23,7 +24,9 @@ mod update;
 
 pub use storage::Action;
 
-const PROBE_LIMIT: Duration = Duration::from_secs(20);
+const PROBE_LIMIT: Duration = Duration::from_secs(1);
+/// From then on a disk counts as silent, and its pages stop reloading.
+const SILENT_AFTER: Duration = Duration::from_secs(20);
 
 /// Everything the pages do to the device; tests use a fake.
 pub trait System: Send + Sync {
@@ -63,6 +66,7 @@ pub struct State {
     jobs: storage::Jobs,
     sessions: auth::Sessions,
     probe_limit: Duration,
+    silent_after: Duration,
     /// When an unconfirmed network change is taken back.
     revert_at: Option<Instant>,
     /// The flash is being written; nothing may change any more.
@@ -80,7 +84,7 @@ impl State {
     pub fn new(config: PathBuf, root: PathBuf, system: Box<dyn System>) -> State {
         let mut state =
             State { config, root, system: system.into(), jobs: Default::default(),
-                    sessions: auth::Sessions::new(), probe_limit: PROBE_LIMIT,
+                    sessions: auth::Sessions::new(), probe_limit: PROBE_LIMIT, silent_after: SILENT_AFTER,
                     revert_at: None, installing: false, update_error: None,
                     stopping: false, discard_at: None, language: i18n::choose(None, None) };
         if network::pending(&state) {
@@ -89,7 +93,12 @@ impl State {
         state
     }
 
-    /// How long a page waits for the disks to answer.
+    pub fn set_silent_after(&mut self, after: Duration) {
+        self.silent_after = after;
+    }
+
+    /// How long a page waits for the disks to answer before it is shown
+    /// without them.
     pub fn set_probe_limit(&mut self, limit: Duration) {
         self.probe_limit = limit;
     }

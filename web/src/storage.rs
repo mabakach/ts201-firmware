@@ -37,7 +37,7 @@ pub enum Health {
     Incomplete,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Disk {
     pub name: String,
     pub bytes: u64,
@@ -46,7 +46,7 @@ pub struct Disk {
     pub foreign: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Volume {
     pub index: u8,
     pub mode: Mode,
@@ -58,7 +58,7 @@ pub struct Volume {
     pub health: Health,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Inventory {
     pub disks: Vec<Disk>,
     pub volumes: Vec<Volume>,

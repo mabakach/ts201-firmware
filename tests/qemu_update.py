@@ -121,14 +121,14 @@ def web_checks(checks: Checks, old: bytes, system: bytes, good: bytes, bad: byte
         browser.open("/system")
         status, page = upload(browser, bad)
         checks.check("a damaged package is reported",
-                     status == 200 and "beschädigt" in page, (status, page[-600:]))
+                     status == 200 and "damaged" in page, (status, page[-600:]))
         checks.expect(guest, "ls /tmp | grep -c ts201-update", r"^0$")
 
         status, page = upload(browser, good)
         checks.check("the versions are shown",
-                     status == 200 and "9.9.9 vom test" in page, (status, page[-900:]))
+                     status == 200 and "9.9.9 of test" in page, (status, page[-900:]))
         status, _, page = browser.open("/update/install", {"version": "9.9.9", "built": "test"})
-        checks.check("the update starts", status == 200 and "wird aktualisiert" in page,
+        checks.check("the update starts", status == 200 and "being updated" in page,
                      (status, page[-600:]))
         guest.expect(pexpect.EOF)
     written = flash_now()
@@ -167,7 +167,7 @@ def main() -> int:
             checks.expect(guest, f"tail -c +{len(good) + 1} /dev/sdb | head -c {len(bad)}"
                                  " > /tmp/bad.update && echo ok", r"^ok$")
             checks.expect(guest, "ts201-web flash /tmp/bad.update 2>&1; echo $?",
-                          r"beschädigt[\s\S]*^1$")
+                          r"damaged[\s\S]*^1$")
             checks.check("a damaged package changes nothing", flash_now() == flash)
             checks.expect(guest, "ls /run/ts201-flash.lock 2>&1", "No such file")
             guest.console.sendline("ts201-web flash /tmp/good.update")

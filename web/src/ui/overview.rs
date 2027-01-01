@@ -185,13 +185,17 @@ pub fn show(state: &mut State, csrf: &str, now: Instant) -> Response {
     let mut body = network::notice(state, csrf);
     // While an action runs, the disks are its own.
     let mut snapshot = None;
+    let mut missing = None;
     if !state.jobs.busy() {
         match storage::glance(state, now) {
             Ok(found) => {
                 body.push_str(&storage::warnings(&found.found));
                 snapshot = Some(found);
             }
-            Err(error) => body.push_str(&html::message(&error)),
+            Err(error) => {
+                body.push_str(&html::message(&error));
+                missing = Some(error);
+            }
         }
     }
     let config = apply::load(&state.config);
@@ -209,5 +213,9 @@ pub fn show(state: &mut State, csrf: &str, now: Instant) -> Response {
         info(state),
     ];
     body.push_str(&format!("<div class=\"cards\">\n{}</div>", cards.concat()));
-    page(200, &t("k.nav.overview"), &body)
+    let response = page(200, &t("k.nav.overview"), &body);
+    match missing {
+        Some(error) => storage::reload(response, &error),
+        None => response,
+    }
 }

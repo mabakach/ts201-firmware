@@ -63,6 +63,12 @@ class Browser:
         if self.cookie:
             sent["Cookie"] = self.cookie
         status, headers, body = fetch(f"https://127.0.0.1:{HTTPS}{path}", data, sent)
+        # A page whose disks are still being asked loads itself again.
+        for _ in range(30):
+            if fields is not None or "Refresh" not in headers:
+                break
+            time.sleep(int(headers["Refresh"]))
+            status, headers, body = fetch(f"https://127.0.0.1:{HTTPS}{path}", data, sent)
         if "Set-Cookie" in headers:
             self.cookie = headers["Set-Cookie"].split(";")[0]
         token = re.search(r'name="csrf" value="([^"]*)"', body)

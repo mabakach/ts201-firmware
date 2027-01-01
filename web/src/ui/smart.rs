@@ -169,6 +169,9 @@ pub fn show(state: &mut State, name: &str) -> Response {
             page(200, &ta("k.smart.title", &[name]), &body)
         }
         Ok(None) => page(404, &t("k.common.not_found"), &back),
-        Err(error) => page(200, &t("k.nav.storage"), &(html::message(&error) + &back)),
+        Err(error) => {
+            let body = html::message(&error) + &back;
+            storage::reload(page(200, &t("k.nav.storage"), &body), &error)
+        }
     }
 }

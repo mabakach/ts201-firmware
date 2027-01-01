@@ -714,6 +714,7 @@ fn a_new_password_needs_the_old_one_and_ends_other_sessions() {
 fn a_silent_disk_does_not_stop_the_interface() {
     let mut browser = Browser::logged_in("silent", "");
     browser.state.set_probe_limit(Duration::from_millis(50));
+    browser.state.set_silent_after(Duration::ZERO);
     let gate = browser.calls.2.clone();
     let silent = gate.lock().unwrap();
     for _ in 0..2 {
@@ -1277,6 +1278,7 @@ fn a_disk_without_values_or_answer_does_no_harm() {
     }
     assert!(!browser.called("smart sdz"));
     browser.state.set_probe_limit(Duration::from_millis(50));
+    browser.state.set_silent_after(Duration::ZERO);
     let gate = browser.calls.2.clone();
     let silent = gate.lock().unwrap();
     assert!(browser.get("/storage/disk/sda").body.contains("antworten nicht"));
@@ -1335,6 +1337,7 @@ fn the_overview_draws_every_section_with_its_values() {
 fn the_overview_stands_without_any_value() {
     let mut browser = Browser::logged_in("bare", "");
     browser.state.set_probe_limit(Duration::from_millis(50));
+    browser.state.set_silent_after(Duration::ZERO);
     let gate = browser.calls.2.clone();
     let silent = gate.lock().unwrap();
     let page = browser.get("/");
@@ -1409,6 +1412,7 @@ fn rights_from_a_group_are_shown_where_rights_are_chosen() {
 fn a_silent_disk_does_not_hide_the_others() {
     let mut browser = Browser::logged_in("one-silent", "");
     browser.state.set_probe_limit(Duration::from_millis(50));
+    browser.state.set_silent_after(Duration::ZERO);
     let gate = browser.calls.6.clone();
     let silent = gate.lock().unwrap();
     assert!(browser.get("/storage/disk/sda").body.contains("antworten nicht"));
@@ -1430,4 +1434,51 @@ fn the_start_page_asks_the_disks_for_their_health_only_now_and_then() {
     browser.now += Duration::from_secs(20 * 60);
     browser.get("/");
     assert_eq!(asked(&browser), 2);
+}
+
+fn refresh(response: &Response) -> bool {
+    response.headers.iter().any(|(name, _)| *name == "Refresh")
+}
+
+#[test]
+fn a_slow_answer_is_shown_when_the_page_loads_again() {
+    let mut browser = Browser::logged_in("slow", "");
+    browser.state.set_probe_limit(Duration::from_millis(20));
+    let gate = browser.calls.2.clone();
+    let slow = gate.lock().unwrap();
+    for path in ["/storage", "/"] {
+        let page = browser.get(path);
+        assert!(page.body.contains("werden abgefragt") && refresh(&page), "{path}: {}", page.body);
+    }
+    drop(slow);
+    std::thread::sleep(Duration::from_millis(200));
+    // Without waiting at all: the answer to the question asked before is used.
+    browser.state.set_probe_limit(Duration::ZERO);
+    let page = browser.get("/storage");
+    assert!(page.body.contains("Seagate") && !refresh(&page), "{}", page.body);
+}
+
+#[test]
+fn a_slow_disk_page_gets_there_by_loading_again() {
+    let mut browser = Browser::logged_in("slow-disk", "");
+    browser.state.set_probe_limit(Duration::from_millis(20));
+    let gate = browser.calls.6.clone();
+    let slow = gate.lock().unwrap();
+    let page = browser.get("/storage/disk/sda");
+    assert!(page.body.contains("werden abgefragt") && refresh(&page), "{}", page.body);
+    drop(slow);
+    std::thread::sleep(Duration::from_millis(200));
+    browser.state.set_probe_limit(Duration::ZERO);
+    assert!(browser.get("/storage/disk/sda").body.contains("Reallocated_Sector_Ct"));
+}
+
+#[test]
+fn a_silent_disk_is_not_asked_for_by_reloading_for_ever() {
+    let mut browser = Browser::logged_in("silent-reload", "");
+    browser.state.set_probe_limit(Duration::from_millis(20));
+    browser.state.set_silent_after(Duration::ZERO);
+    let gate = browser.calls.2.clone();
+    let silent = gate.lock().unwrap();
+    assert!(!refresh(&browser.get("/storage")));
+    drop(silent);
 }
