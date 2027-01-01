@@ -3,7 +3,7 @@
 use crate::apply;
 use crate::config::{valid_name, Config, Share, User};
 use crate::http::{Request, Response};
-use crate::i18n::{t, Msg};
+use crate::i18n::{t, ta, Msg};
 
 use super::{auth, html, network, page, State};
 
@@ -53,25 +53,87 @@ fn hidden(name: &str) -> String {
     format!("<input type=\"hidden\" name=\"name\" value=\"{}\">\n", html::escape(name))
 }
 
+fn missing() -> Response {
+    page(404, &t("k.common.not_found"), &format!("<p><a href=\"/\">{}</a></p>", t("k.common.home")))
+}
+
+/// The buttons of one row: change it on its own page, or delete it after a
+/// question.
+fn actions(edit: &str, edit_label: &str, delete: &str, name: &str, csrf: &str) -> String {
+    format!(
+        "<td class=\"actions\"><a class=\"button quiet\" href=\"{edit}/{}\">{edit_label}</a>{}</td>",
+        html::escape(name),
+        html::form(delete, csrf,
+            &format!("{}<button class=\"danger\">{}</button>", hidden(name), t("k.common.delete")))
+    )
+}
+
+fn table(columns: &[&str], rows: &str) -> String {
+    let head: String = columns.iter().map(|key| format!("<th>{}</th>", t(key))).collect();
+    format!("<table>\n<thead><tr>{head}<th></th></tr></thead>\n<tbody>\n{rows}</tbody>\n</table>\n")
+}
+
+fn cell(column: &str, content: &str) -> String {
+    format!("<td data-label=\"{}\">{content}</td>", t(column))
+}
+
+fn new_button(path: &str, label: &str) -> String {
+    format!("<p><a class=\"button\" href=\"{path}\">{}</a></p>\n", t(label))
+}
+
+/// A page with one form, and the way back to the list.
+fn form_page(title: &str, notice: &str, form: &str, list: &str) -> Response {
+    let body = format!(
+        "{notice}<div class=\"panel\">{form}</div>\n<p><a href=\"{list}\">{}</a></p>",
+        t("k.common.back")
+    );
+    page(200, title, &body)
+}
+
 pub fn users(state: &State, csrf: &str, notice: &str) -> Response {
     let mut body = notice.to_string();
-    let config = apply::load(&state.config);
-    for user in config.iter().flat_map(|c| &c.users) {
-        let name = html::escape(&user.name);
-        body.push_str(&format!(
-            "<h2>{name}</h2>\n<div class=\"panel\">{}{}</div>",
-            html::form("/users/password", csrf, &format!(
-                "{}{}<button>{}</button>", hidden(&user.name), password_fields(), t("k.user.set_password"))),
-            html::form("/users/delete", csrf, &format!(
-                "{}<button class=\"danger\">{}</button>", hidden(&user.name), t("k.user.delete"))),
-        ));
+    if let Ok(config) = apply::load(&state.config) {
+        let rows: String = config
+            .users
+            .iter()
+            .map(|user| {
+                format!(
+                    "<tr>{}{}</tr>\n",
+                    cell("k.common.name", &html::escape(&user.name)),
+                    actions("/users/edit", &t("k.user.set_password"), "/users/delete", &user.name, csrf)
+                )
+            })
+            .collect();
+        body.push_str(&table(&["k.common.name"], &rows));
+        body.push_str(&new_button("/users/new", "k.user.new"));
     }
-    body.push_str(&format!("<h2>{}</h2>\n<div class=\"panel\">", t("k.user.new")));
-    body.push_str(&html::form("/users/add", csrf, &format!(
-        "<label>{} <input name=\"name\" required></label>\n{}<button>{}</button>",
-        t("k.common.name"), password_fields(), t("k.user.create"))));
-    body.push_str("</div>");
     page(200, &t("k.nav.users"), &body)
+}
+
+pub fn new_user(csrf: &str, notice: &str) -> Response {
+    let form = html::form("/users/add", csrf, &format!(
+        "<label>{} <input name=\"name\" autocapitalize=\"none\" required></label>\n{}<button>{}</button>",
+        t("k.common.name"), password_fields(), t("k.user.create")));
+    form_page(&t("k.user.new"), notice, &form, "/users")
+}
+
+pub fn edit_user(state: &State, name: &str, csrf: &str, notice: &str) -> Response {
+    let known = apply::load(&state.config).is_ok_and(|c| c.users.iter().any(|u| u.name == name));
+    if !known {
+        return missing();
+    }
+    let form = html::form("/users/password", csrf, &format!(
+        "{}{}<button>{}</button>", hidden(name), password_fields(), t("k.user.set_password")));
+    form_page(&ta("k.user.titled", &[name]), notice, &form, "/users")
+}
+
+/// The question before something is deleted; `path` takes the answer.
+fn ask(path: &str, question: String, name: &str, csrf: &str, list: &str) -> Response {
+    let form = html::form(path, csrf, &format!(
+        "{}<input type=\"hidden\" name=\"sure\" value=\"yes\"><button class=\"danger full\">{}</button>",
+        hidden(name), t("k.common.delete")));
+    let body = format!("<p>{question}</p>\n{form}<p><a href=\"{list}\">{}</a></p>", t("k.common.cancel"));
+    page(200, &t("k.common.confirm"), &body)
 }
 
 fn new_password(request: &Request) -> Result<&str, Msg> {
@@ -119,18 +181,35 @@ fn delete_user(state: &mut State, request: &Request) -> Result<Vec<Msg>, Msg> {
 }
 
 pub fn submit_user(state: &mut State, request: &Request, csrf: &str) -> Response {
-    let result = match request.path.as_str() {
-        "/users/add" => add(state, request),
-        "/users/password" => password(state, request),
-        _ => delete_user(state, request),
-    };
-    users(state, csrf, &notices(result))
+    let name = request.field("name");
+    match request.path.as_str() {
+        "/users/add" => match add(state, request) {
+            Err(error) => new_user(csrf, &html::message(&error)),
+            done => users(state, csrf, &notices(done)),
+        },
+        "/users/password" => match password(state, request) {
+            // An unknown name has no page of its own to show the reason on.
+            Err(error) => {
+                let notice = html::message(&error);
+                let response = edit_user(state, name, csrf, &notice);
+                if response.status == 404 { users(state, csrf, &notice) } else { response }
+            }
+            done => users(state, csrf, &notices(done)),
+        },
+        _ if request.field("sure") != "yes" => {
+            ask("/users/delete", ta("k.user.ask_delete", &[name]), name, csrf, "/users")
+        }
+        _ => {
+            let done = delete_user(state, request);
+            users(state, csrf, &notices(done))
+        }
+    }
 }
 
 fn share_form(config: &Config, share: Option<&Share>, csrf: &str) -> String {
     let name = match share {
         Some(share) => hidden(&share.name),
-        None => format!("<label>{} <input name=\"name\" required></label>\n", t("k.common.name")),
+        None => format!("<label>{} <input name=\"name\" autocapitalize=\"none\" required></label>\n", t("k.common.name")),
     };
     let select = |field: &str, label: &str, choices: &[(&str, String)], chosen: &str| {
         let options: String = choices
@@ -159,24 +238,55 @@ fn share_form(config: &Config, share: Option<&Share>, csrf: &str) -> String {
     html::form("/shares/save", csrf, &fields)
 }
 
+/// Who may do what, in words.
+fn rights(share: &Share) -> String {
+    let parts: Vec<String> = [("k.share.write", &share.rw), ("k.share.read", &share.ro)]
+        .iter()
+        .filter(|(_, names)| !names.is_empty())
+        .map(|(key, names)| format!("{}: {}", t(key), html::escape(&names.join(", "))))
+        .collect();
+    if parts.is_empty() {
+        return t("k.share.nobody");
+    }
+    parts.join("<br>")
+}
+
 pub fn shares(state: &State, csrf: &str, notice: &str) -> Response {
     let mut body = notice.to_string();
     if let Ok(config) = apply::load(&state.config) {
-        for share in &config.shares {
-            body.push_str(&format!(
-                "<h2>{}</h2>\n<div class=\"panel\">{}{}</div>",
-                html::escape(&share.name),
-                share_form(&config, Some(share), csrf),
-                html::form("/shares/delete", csrf, &format!(
-                    "{}<button class=\"danger\">{}</button> {}",
-                    hidden(&share.name), t("k.share.delete"), t("k.share.files_stay"))),
-            ));
-        }
-        body.push_str(&format!("<h2>{}</h2>\n<div class=\"panel\">", t("k.share.new")));
-        body.push_str(&share_form(&config, None, csrf));
-        body.push_str("</div>");
+        let rows: String = config
+            .shares
+            .iter()
+            .map(|share| {
+                format!(
+                    "<tr>{}{}{}{}</tr>\n",
+                    cell("k.common.name", &html::escape(&share.name)),
+                    cell("k.share.volume", &format!("vol{}", share.volume)),
+                    cell("k.share.rights", &rights(share)),
+                    actions("/shares/edit", &t("k.common.edit"), "/shares/delete", &share.name, csrf)
+                )
+            })
+            .collect();
+        body.push_str(&table(&["k.common.name", "k.share.volume", "k.share.rights"], &rows));
+        body.push_str(&new_button("/shares/new", "k.share.new"));
     }
     page(200, &t("k.nav.shares"), &body)
+}
+
+/// The form of a new share, or of the one of this name.
+pub fn edit_share(state: &State, name: Option<&str>, csrf: &str, notice: &str) -> Response {
+    let config = match apply::load(&state.config) {
+        Ok(config) => config,
+        Err(errors) => return shares(state, csrf, &html::message(&Msg::join(errors))),
+    };
+    match name {
+        None => form_page(&t("k.share.new"), notice, &share_form(&config, None, csrf), "/shares"),
+        Some(name) => match config.shares.iter().find(|s| s.name == name) {
+            Some(share) => form_page(&ta("k.share.titled", &[name]), notice,
+                                     &share_form(&config, Some(share), csrf), "/shares"),
+            None => missing(),
+        },
+    }
 }
 
 fn save_share(state: &mut State, request: &Request) -> Result<Vec<Msg>, Msg> {
@@ -205,14 +315,23 @@ fn save_share(state: &mut State, request: &Request) -> Result<Vec<Msg>, Msg> {
 }
 
 pub fn submit_share(state: &mut State, request: &Request, csrf: &str) -> Response {
-    let result = if request.path == "/shares/save" {
-        save_share(state, request)
-    } else {
-        let name = request.field("name");
-        change(state, |config| {
-            config.shares.retain(|s| s.name != name);
-            Ok(())
-        })
-    };
-    shares(state, csrf, &notices(result))
+    let name = request.field("name");
+    if request.path == "/shares/save" {
+        return match save_share(state, request) {
+            Err(error) => {
+                let existing = apply::load(&state.config)
+                    .is_ok_and(|c| c.shares.iter().any(|s| s.name == name));
+                edit_share(state, existing.then_some(name), csrf, &html::message(&error))
+            }
+            done => shares(state, csrf, &notices(done)),
+        };
+    }
+    if request.field("sure") != "yes" {
+        return ask("/shares/delete", ta("k.share.ask_delete", &[name]), name, csrf, "/shares");
+    }
+    let done = change(state, |config| {
+        config.shares.retain(|s| s.name != name);
+        Ok(())
+    });
+    shares(state, csrf, &notices(done))
 }

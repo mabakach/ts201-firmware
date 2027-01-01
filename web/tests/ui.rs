@@ -455,7 +455,7 @@ fn a_password_is_set_for_known_users_only() {
 #[test]
 fn a_deleted_user_leaves_the_shares() {
     let mut browser = Browser::logged_in("deluser", PEOPLE);
-    browser.post("/users/delete", &[("name", "carl")]);
+    browser.post("/users/delete", &[("name", "carl"), ("sure", "yes")]);
     let config = browser.config();
     assert_eq!(config.users.len(), 1);
     assert_eq!(config.shares[0].rw, ["anna"]);
@@ -477,7 +477,7 @@ fn shares_are_created_changed_and_deleted() {
     assert_eq!((config.shares[2].volume, config.shares[2].rw.len()), (1, 0));
     assert_eq!(config.shares[2].ro, ["anna"]);
 
-    browser.post("/shares/delete", &[("name", "music")]);
+    browser.post("/shares/delete", &[("name", "music"), ("sure", "yes")]);
     assert_eq!(browser.config().shares.len(), 2);
     for (name, volume) in [("../x", "1"), ("global", "1"), ("ok", "7")] {
         let body = browser.post("/shares/save", &[("name", name), ("volume", volume)]).body;
@@ -1137,4 +1137,41 @@ fn every_page_after_the_login_names_the_version() {
         assert!(footer.contains("Version 9.8.7 (abc&lt;1&gt;)"), "{footer}");
         assert!(footer.contains("gebaut am 2027-01-01 10:00 UTC"), "{footer}");
     }
+}
+
+#[test]
+fn users_and_shares_are_tables_with_a_page_per_action() {
+    let mut browser = Browser::logged_in("tables", PEOPLE);
+    let users = browser.get("/users").body;
+    for part in ["<table", "href=\"/users/new\"", "href=\"/users/edit/anna\"", "action=\"/users/delete\""] {
+        assert!(users.contains(part), "{part} in {users}");
+    }
+    assert!(!users.contains("type=\"password\""), "{users}");
+    let shares = browser.get("/shares").body;
+    for part in ["<table", "href=\"/shares/new\"", "href=\"/shares/edit/photos\"", "vol2", "carl"] {
+        assert!(shares.contains(part), "{part} in {shares}");
+    }
+    assert!(!shares.contains("<select"), "{shares}");
+    assert!(browser.get("/users/new").body.contains("action=\"/users/add\""));
+    assert!(browser.get("/users/edit/anna").body.contains("action=\"/users/password\""));
+    let form = browser.get("/shares/edit/photos").body;
+    assert!(form.contains("value=\"rw\" selected") && form.contains("value=\"photos\""), "{form}");
+    assert!(browser.get("/shares/new").body.contains("action=\"/shares/save\""));
+    for path in ["/users/edit/nobody", "/shares/edit/none", "/users/edit/"] {
+        assert_eq!(browser.get(path).status, 404, "{path}");
+    }
+    assert!(browser.get("/shares/new").body.contains("<a href=\"/shares\" aria-current=\"page\">"));
+}
+
+#[test]
+fn a_row_is_not_deleted_by_one_click() {
+    let mut browser = Browser::logged_in("ask", PEOPLE);
+    browser.get("/users");
+    for (path, name) in [("/users/delete", "carl"), ("/shares/delete", "docs")] {
+        let body = browser.post(path, &[("name", name)]).body;
+        assert!(body.contains("name=\"sure\""), "{body}");
+    }
+    assert_eq!(browser.file("ts201.conf").as_deref(), Some(PEOPLE));
+    browser.post("/shares/delete", &[("name", "docs"), ("sure", "yes")]);
+    assert_eq!(browser.config().shares.len(), 1);
 }

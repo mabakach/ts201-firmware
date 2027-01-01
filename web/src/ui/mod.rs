@@ -312,6 +312,10 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
         ("POST", "/network") => network::submit(state, request, &csrf, now),
         ("POST", "/network/confirm") => network::confirm(state),
         ("GET", "/users") => shares::users(state, &csrf, ""),
+        ("GET", "/users/new") => shares::new_user(&csrf, ""),
+        ("GET", path) if path.starts_with("/users/edit/") => {
+            shares::edit_user(state, &path["/users/edit/".len()..], &csrf, "")
+        }
         ("POST", "/users/add" | "/users/password" | "/users/delete") => {
             shares::submit_user(state, request, &csrf)
         }
@@ -328,6 +332,10 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
             storage::submit(state, request, &csrf)
         }
         ("GET", "/shares") => shares::shares(state, &csrf, ""),
+        ("GET", "/shares/new") => shares::edit_share(state, None, &csrf, ""),
+        ("GET", path) if path.starts_with("/shares/edit/") => {
+            shares::edit_share(state, Some(&path["/shares/edit/".len()..]), &csrf, "")
+        }
         ("POST", "/shares/save" | "/shares/delete") => shares::submit_share(state, request, &csrf),
         _ => page(404, &t("k.common.not_found"), &format!("<p><a href=\"/\">{}</a></p>", t("k.common.home"))),
     }
