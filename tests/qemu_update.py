@@ -128,7 +128,7 @@ def web_checks(checks: Checks, old: bytes, system: bytes, good: bytes, bad: byte
         checks.check("the versions are shown",
                      status == 200 and "9.9.9 of test" in page, (status, page[-900:]))
         status, _, page = browser.open("/update/install", {"version": "9.9.9", "built": "test"})
-        checks.check("the update starts", status == 200 and "being updated" in page,
+        checks.check("the update starts", status == 200 and "wird aktualisiert" in page,
                      (status, page[-600:]))
         guest.expect(pexpect.EOF)
     written = flash_now()
