@@ -66,6 +66,10 @@ impl System for Fake {
         }
     }
 
+    fn address(&self) -> Option<String> {
+        Some("192.168.1.7".into())
+    }
+
     fn smart(&self, disk: &str) -> String {
         let _answering = self.2.lock().unwrap();
         self.0.lock().unwrap().push(format!("smart {disk}"));
@@ -1284,4 +1288,53 @@ fn the_time_zone_is_chosen_on_the_system_page() {
     let body = browser.post("/system/time", &[("zone", "Mars/Base"), ("servers", "pool.ntp.org")]).body;
     assert!(body.contains("role=\"alert\""), "{body}");
     assert_eq!(browser.config().zone, "Europe/Zurich");
+}
+
+#[test]
+fn the_overview_draws_every_section_with_its_values() {
+    let mut browser = Browser::logged_in("overview", PEOPLE);
+    let put = |path: &str, text: &str| {
+        let file = browser.root.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    put("sys/class/net/eth0/operstate", "up\n");
+    put("sys/class/net/eth0/speed", "1000\n");
+    put("proc/meminfo", "MemTotal:  100000 kB\nMemFree: 1000 kB\nMemAvailable:  25000 kB\n");
+    put("proc/uptime", "93784.12 100.00\n");
+    put("usr/share/ts201/release", "version\t9.8.7\nbuilt\t2027-01-01 10:00 UTC\n");
+    let body = browser.get("/").body;
+    let card = |path: &str| {
+        let rest = body.split(&format!("<a class=\"card\" href=\"{path}\">")).nth(1)
+            .unwrap_or_else(|| panic!("{path}: {body}"));
+        let card = rest.split("</a>").next().unwrap().to_string();
+        assert!(card.contains("<svg"), "{path}: {card}");
+        card
+    };
+    for (path, parts) in [
+        ("/network", &["192.168.1.7", "1000 Mbit/s"][..]),
+        ("/users", &["2 Benutzer", "0 Gruppen"]),
+        ("/shares", &["2 Freigaben", "photos", "docs"]),
+        ("/storage", &["vol1", "42 %", "vol2", "sda"]),
+        ("/system", &["75 %", "1 d 2 h", "SSH an"]),
+        ("/info", &["9.8.7"]),
+    ] {
+        let card = card(path);
+        for part in parts {
+            assert!(card.contains(part), "{part} in {card}");
+        }
+    }
+}
+
+#[test]
+fn the_overview_stands_without_any_value() {
+    let mut browser = Browser::logged_in("bare", "");
+    browser.state.set_probe_limit(Duration::from_millis(50));
+    let gate = browser.calls.2.clone();
+    let silent = gate.lock().unwrap();
+    let page = browser.get("/");
+    assert_eq!(page.status, 200);
+    assert_eq!(page.body.matches("<a class=\"card\"").count(), 6, "{}", page.body);
+    assert!(page.body.contains("antworten nicht"), "{}", page.body);
+    drop(silent);
 }

@@ -82,12 +82,12 @@ fn health_text(health: Health) -> String {
 }
 
 /// What the disks said.
-struct Snapshot {
-    found: Inventory,
+pub(super) struct Snapshot {
+    pub found: Inventory,
     /// Per disk, in the order of found.disks.
-    health: Vec<Smart>,
+    pub health: Vec<Smart>,
     /// Per volume, in the order of found.volumes.
-    usage: Vec<Option<(String, String, u8)>>,
+    pub usage: Vec<Option<(String, String, u8)>>,
 }
 
 const SILENT: &str = "k.storage.silent";
@@ -95,7 +95,7 @@ const SILENT: &str = "k.storage.silent";
 /// Ask the disks, but not for ever: a dying one blocks its commands for
 /// minutes, and every page waits for this one. The question goes on in its own
 /// thread; no second one starts while it is unanswered.
-fn probe(state: &mut State, details: bool) -> Result<Snapshot, Msg> {
+pub(super) fn probe(state: &mut State, details: bool) -> Result<Snapshot, Msg> {
     if state.jobs.probe.as_ref().is_some_and(|answer| answer.try_recv().is_err()) {
         return Err(Msg::new(SILENT, &[]));
     }
@@ -168,14 +168,7 @@ fn health_class(health: Health) -> &'static str {
 }
 
 /// What the start page says about volumes that are not in order.
-pub fn warnings(state: &mut State) -> String {
-    if state.jobs.busy() {
-        return String::new();
-    }
-    let found = match probe(state, false) {
-        Ok(snapshot) => snapshot.found,
-        Err(error) => return html::message(&error),
-    };
+pub(super) fn warnings(found: &Inventory) -> String {
     found
         .volumes
         .iter()
@@ -188,8 +181,7 @@ pub fn warnings(state: &mut State) -> String {
                 _ => ta("k.storage.is_incomplete", &[&index]),
             };
             format!(
-                "<div role=\"alert\">{} <a href=\"/storage\">{}</a></div>\n",
-                sentence,
+                "<div role=\"alert\">{sentence} <a href=\"/storage\">{}</a></div>\n",
                 t("k.storage.to_disks")
             )
         })

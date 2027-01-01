@@ -230,6 +230,14 @@ impl ui::System for Device {
         .map_err(|e| e.message)
     }
 
+    fn address(&self) -> Option<String> {
+        let out = Command::new("ip").args(["-4", "-o", "addr", "show", "eth0"]).output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        // "2: eth0    inet 192.168.1.50/24 brd ..."
+        let address = text.split_whitespace().skip_while(|w| *w != "inet").nth(1)?;
+        Some(address.split('/').next()?.to_string())
+    }
+
     fn smart(&self, disk: &str) -> String {
         // The exit status of smartctl has warning bits, so only the text counts.
         Command::new("smartctl")

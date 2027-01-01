@@ -14,6 +14,7 @@ mod auth;
 mod info;
 pub mod html;
 mod network;
+mod overview;
 mod shares;
 mod smart;
 mod storage;
@@ -35,6 +36,8 @@ pub trait System: Send + Sync {
     fn inventory(&self) -> Result<Inventory, String>;
     /// Run an action on the disks; takes its time.
     fn storage(&self, action: &Action) -> Result<(), String>;
+    /// The IPv4 address the device has now.
+    fn address(&self) -> Option<String>;
     fn health(&self, disk: &str) -> Smart;
     /// What smartctl says about a disk: identity, verdict, values, self tests.
     fn smart(&self, disk: &str) -> String;
@@ -194,33 +197,6 @@ pub fn upload_refused(state: &State, status: u16) -> Response {
     response
 }
 
-/// The sections of the start page and what is found there.
-const OVERVIEW: [(&str, &str, &str); 6] = [
-    ("/network", "k.nav.network", "k.start.network"),
-    ("/users", "k.nav.users", "k.start.users"),
-    ("/shares", "k.nav.shares", "k.start.shares"),
-    ("/storage", "k.nav.storage", "k.start.storage"),
-    ("/system", "k.nav.system", "k.start.system"),
-    ("/info", "k.nav.info", "k.start.info"),
-];
-
-fn start(state: &mut State, csrf: &str) -> Response {
-    let mut body = network::notice(state, csrf);
-    body.push_str(&storage::warnings(state));
-    if let Err(errors) = apply::load(&state.config) {
-        let list: String = errors.iter().map(|e| format!("<li>{}</li>", e.html())).collect();
-        body.push_str(&format!("<div role=\"alert\">{}<ul>{list}</ul></div>\n", t("k.start.config_broken")));
-    }
-    let rows: String = OVERVIEW
-        .iter()
-        .map(|(path, label, text)| {
-            format!("<li><a href=\"{path}\">{}</a><span class=\"dim\">{}</span></li>\n", t(label), t(text))
-        })
-        .collect();
-    body.push_str(&format!("<ul class=\"rows\">\n{rows}</ul>"));
-    page(200, &t("k.nav.overview"), &body)
-}
-
 /// POST /language: the language of this browser.
 fn language(request: &Request) -> Response {
     let mut response = redirect(html::back(request.field("back")));
@@ -308,7 +284,7 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
         return redirect("/login");
     };
     match (request.method.as_str(), request.path.as_str()) {
-        ("GET", "/") => start(state, &csrf),
+        ("GET", "/") => overview::show(state, &csrf),
         ("GET", "/info") => info::show(state),
         ("POST", "/logout") => auth::logout(state, request),
         ("GET", "/network") => network::show(state, &csrf),
