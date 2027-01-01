@@ -230,6 +230,9 @@ def finished(browser: Browser, pattern: str, patience: int) -> tuple[bool, str]:
 def storage_checks(checks: Checks, guest: Guest) -> None:
     browser = Browser()
     login(checks, browser, PASSWORD, 303)
+    status, _, body = browser.open("/storage/disk/sdc")
+    checks.check("a disk shows its SMART values",
+                 status == 200 and "Alle Attribute" in body and "Seriennummer" in body, (status, body))
     status = confirmed(browser, "/storage/destroy", {"volume": "1"})
     checks.check("destroy is confirmed", status == 303, status)
     checks.check("the volume is gone", *finished(browser, "Keine Volumes", 180))

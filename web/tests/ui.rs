@@ -66,6 +66,15 @@ impl System for Fake {
         }
     }
 
+    fn smart(&self, disk: &str) -> String {
+        let _answering = self.2.lock().unwrap();
+        self.0.lock().unwrap().push(format!("smart {disk}"));
+        if disk == "sdb" {
+            return "smartctl 7.4\n".into();
+        }
+        SMART.into()
+    }
+
     fn health(&self, _disk: &str) -> Smart {
         Smart::Failed
     }
@@ -1207,4 +1216,60 @@ fn groups_are_made_given_rights_and_removed() {
     let config = browser.config();
     assert!(config.groups.is_empty() && config.shares[1].rw.is_empty());
     assert_eq!(browser.get("/groups/edit/family").status, 404);
+}
+
+const SMART: &str = "smartctl 7.4 2023-08-01 r5530\n\
+=== START OF INFORMATION SECTION ===\n\
+Device Model:     WDC <Red> 2TB\n\
+Serial Number:    WD-123456\n\
+Firmware Version: 82.00A82\n\
+User Capacity:    2,000,398,934,016 bytes [2.00 TB]\n\
+\n\
+=== START OF READ SMART DATA SECTION ===\n\
+SMART overall-health self-assessment test result: PASSED\n\
+\n\
+SMART Attributes Data Structure revision number: 16\n\
+Vendor Specific SMART Attributes with Thresholds:\n\
+ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE\n\
+  5 Reallocated_Sector_Ct   0x0033   200   200   140    Pre-fail  Always       -       8\n\
+  9 Power_On_Hours          0x0032   071   071   000    Old_age   Always       -       21345\n\
+ 12 Power_Cycle_Count       0x0032   100   100   000    Old_age   Always       -       77\n\
+194 Temperature_Celsius     0x0022   117   105   000    Old_age   Always       -       33 (Min/Max 20/45)\n\
+197 Current_Pending_Sector  0x0032   200   200   000    Old_age   Always       -       0\n\
+\n\
+SMART Self-test log structure revision number 1\n\
+Num  Test_Description    Status                  Remaining  LifeTime(hours)  LBA_of_first_error\n\
+# 1  Short offline       Completed without error       00%     21000         -\n";
+
+#[test]
+fn a_disk_has_a_page_with_its_smart_values() {
+    let mut browser = Browser::logged_in("smart", "");
+    assert!(browser.get("/storage").body.contains("href=\"/storage/disk/sda\""));
+    let body = browser.get("/storage/disk/sda").body;
+    for part in ["WDC &lt;Red&gt; 2TB", "WD-123456", "82.00A82", "2.00 TB", "SMART in Ordnung", "33 °C",
+                 "21345", "77", "Reallocated_Sector_Ct", "33 (Min/Max 20/45)", "Short offline",
+                 "Completed without error", "21000"] {
+        assert!(body.contains(part), "{part} in {body}");
+    }
+    // 8 sectors moved is a warning, none waiting is fine, none uncorrectable known.
+    let verdict = |name: &str| body.split(name).nth(1).unwrap().split("</dd>").next().unwrap().to_string();
+    assert!(verdict("Umgelagerte Sektoren</dt>").contains("bedenklich"), "{body}");
+    assert!(verdict("Ausstehende Sektoren</dt>").contains("unauffällig"), "{body}");
+    assert!(verdict("Nicht korrigierbare Sektoren</dt>").contains("unbekannt"), "{body}");
+    assert!(body.contains("<a href=\"/storage\" aria-current=\"page\">"), "{body}");
+}
+
+#[test]
+fn a_disk_without_values_or_answer_does_no_harm() {
+    let mut browser = Browser::logged_in("nosmart", "");
+    assert!(browser.get("/storage/disk/sdb").body.contains("keine SMART-Werte"));
+    for path in ["/storage/disk/sdz", "/storage/disk/..", "/storage/disk/"] {
+        assert_eq!(browser.get(path).status, 404, "{path}");
+    }
+    assert!(!browser.called("smart sdz"));
+    browser.state.set_probe_limit(Duration::from_millis(50));
+    let gate = browser.calls.2.clone();
+    let silent = gate.lock().unwrap();
+    assert!(browser.get("/storage/disk/sda").body.contains("antworten nicht"));
+    drop(silent);
 }

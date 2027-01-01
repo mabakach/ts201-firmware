@@ -230,6 +230,14 @@ impl ui::System for Device {
         .map_err(|e| e.message)
     }
 
+    fn smart(&self, disk: &str) -> String {
+        // The exit status of smartctl has warning bits, so only the text counts.
+        Command::new("smartctl")
+            .args(["-i", "-H", "-A", "-l", "selftest", &format!("/dev/{disk}")])
+            .output()
+            .map_or_else(|_| String::new(), |out| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
     fn health(&self, disk: &str) -> Smart {
         storage::disk_health(disk)
     }

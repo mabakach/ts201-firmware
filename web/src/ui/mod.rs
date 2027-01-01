@@ -15,6 +15,7 @@ mod info;
 pub mod html;
 mod network;
 mod shares;
+mod smart;
 mod storage;
 mod system;
 mod update;
@@ -35,6 +36,8 @@ pub trait System: Send + Sync {
     /// Run an action on the disks; takes its time.
     fn storage(&self, action: &Action) -> Result<(), String>;
     fn health(&self, disk: &str) -> Smart;
+    /// What smartctl says about a disk: identity, verdict, values, self tests.
+    fn smart(&self, disk: &str) -> String;
     /// Used and total space of a mounted volume, as text, and used in percent.
     fn usage(&self, volume: u8) -> Option<(String, String, u8)>;
     /// The time in UTC, as "2026-01-02 03:04".
@@ -328,6 +331,9 @@ fn route(state: &mut State, request: &Request, now: Instant, session: Option<Str
             system::submit(state, request, &csrf, now)
         }
         ("GET", "/storage") => storage::show(state, &csrf),
+        ("GET", path) if path.starts_with("/storage/disk/") => {
+            smart::show(state, &path["/storage/disk/".len()..])
+        }
         ("POST", "/storage/create" | "/storage/replace" | "/storage/destroy") => {
             storage::submit(state, request, &csrf)
         }

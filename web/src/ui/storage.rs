@@ -27,6 +27,8 @@ pub struct Jobs {
     offered: Vec<(String, Action, String)>,
     /// A question to the disks that is still unanswered.
     probe: Option<Receiver<Result<Snapshot, String>>>,
+    /// The same for the page of one disk.
+    detail: Option<Receiver<String>>,
     running: Option<JoinHandle<Result<(), String>>>,
     /// What went wrong the last time.
     failure: Option<String>,
@@ -119,6 +121,36 @@ fn probe(state: &mut State, details: bool) -> Result<Snapshot, Msg> {
         Err(_) => {
             state.jobs.probe = Some(answer);
             Err(Msg::new(SILENT, &[]))
+        }
+    }
+}
+
+/// The disk of this name, if there is one.
+pub(super) fn find_disk(state: &mut State, name: &str) -> Result<Option<String>, Msg> {
+    let found = probe(state, false)?.found;
+    Ok(found.disks.iter().find(|d| d.name == name).map(disk_text))
+}
+
+/// Ask one disk for all it knows, with the same limit as probe.
+pub(super) fn details(state: &mut State, name: &str) -> Result<String, Msg> {
+    let silent = || Msg::new(SILENT, &[]);
+    if state.jobs.detail.as_ref().is_some_and(|answer| answer.try_recv().is_err()) {
+        return Err(silent());
+    }
+    let system = state.system.clone();
+    let name = name.to_string();
+    let (send, answer) = channel();
+    std::thread::spawn(move || {
+        let _ = send.send(system.smart(&name));
+    });
+    match answer.recv_timeout(state.probe_limit) {
+        Ok(text) => {
+            state.jobs.detail = None;
+            Ok(text)
+        }
+        Err(_) => {
+            state.jobs.detail = Some(answer);
+            Err(silent())
         }
     }
 }
@@ -236,9 +268,11 @@ fn overview(state: &mut State, csrf: &str, message: Option<Msg>) -> Response {
         };
         body.push_str(&format!(
             "<div class=\"{bay}\"><p><strong>{}</strong></p><p class=\"dim\">{used}</p>\
-             <p class=\"state {class}\">{}</p></div>\n",
+             <p class=\"state {class}\">{}</p><p><a href=\"/storage/disk/{}\">{}</a></p></div>\n",
             disk_text(disk),
-            t(health)
+            t(health),
+            disk.name,
+            t("k.smart.details")
         ));
     }
     body.push_str(&format!("</div>\n<h2>{}</h2>\n", t("k.storage.volumes")));
