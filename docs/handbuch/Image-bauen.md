@@ -85,7 +85,7 @@ Zwei Helfer melden Neuerungen. Beide ändern am Image nichts. Sie laufen erst, w
 
 | Issue | Inhalt |
 |---|---|
-| Neue Versionen von Buildroot oder Linux | neuere Punktversion von Buildroot oder dem Kernel, neue Langzeitserie von Buildroot, Ende der Kernel-Serie |
+| Neue Versionen von Buildroot oder Linux | neuere Version von Buildroot oder dem Kernel, Ende der Kernel-Serie. Langzeitversionen von Buildroot sind nur die `.02`-Versionen ungerader Jahre; von einer solchen aus zählen nur ihre Punktversionen und die nächste Langzeitversion |
 | Offene CVEs im Image | laut NVD offene Schwachstellen der Pakete auf dem Gerät; beim Kernel nur ab Bewertung 7.0 |
 
 Ändert sich ein Bericht, kommt ein Kommentar dazu. Ist nichts mehr offen, wird das Issue geschlossen. Die CVE-Liste kennt nur Versionsnummern: ein Treffer heisst nicht, dass die TS-201 angreifbar ist.

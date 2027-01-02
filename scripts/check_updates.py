@@ -34,6 +34,12 @@ def series(version: str) -> str:
     return ".".join(version.split(".")[:2])
 
 
+def long_term(version: str) -> bool:
+    """Buildroot supports the February release of every odd year for three years."""
+    year, month = numbers(version)[:2]
+    return month == 2 and year % 2 == 1
+
+
 def version_report(br: str, kernel: str, br_tags: list, releases: dict) -> str:
     tags = [t for t in br_tags if re.fullmatch(r"\d{4}\.\d\d(\.\d+)?", t)]
     longterm = [r["version"] for r in releases["releases"] if r["moniker"] == "longterm"]
@@ -41,14 +47,19 @@ def version_report(br: str, kernel: str, br_tags: list, releases: dict) -> str:
         raise ValueError("no Buildroot tags or no longterm kernels in the answer")
 
     lines = []
-    same = [t for t in tags if series(t) == series(br) and numbers(t) > numbers(br)]
-    if same:
-        lines.append(f"- Buildroot: {br} verwendet, {max(same, key=numbers)} verfügbar.")
-    # Buildroot supports its February releases for longer.
-    newer = [t for t in tags if t.split(".")[1] == "02"
-             and numbers(series(t)) > numbers(series(br))]
-    if newer:
-        lines.append(f"- Buildroot: neue Langzeitserie {max(newer, key=numbers)}.")
+    if long_term(br):
+        same = [t for t in tags if series(t) == series(br) and numbers(t) > numbers(br)]
+        if same:
+            lines.append(f"- Buildroot: {br} verwendet, {max(same, key=numbers)} verfügbar.")
+        newer = [t for t in tags if long_term(t) and numbers(series(t)) > numbers(series(br))]
+        if newer:
+            lines.append(f"- Buildroot: neue Langzeitversion {max(newer, key=numbers)}.")
+    else:
+        # Cared for until the next release only.
+        newer = [t for t in tags if numbers(t) > numbers(br)]
+        if newer:
+            lines.append(f"- Buildroot: {br} verwendet, {max(newer, key=numbers)} verfügbar. "
+                         f"{series(br)} ist keine Langzeitversion.")
 
     same = [v for v in longterm if series(v) == series(kernel)]
     if not same:

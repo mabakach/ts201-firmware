@@ -22,21 +22,30 @@ def releases(*versions):
     return {"releases": [{"moniker": "longterm", "version": v} for v in versions]}
 
 
-tags = ["2026.02", "2026.02.3", "2026.05", "2026.08.1", "2027.02-rc1"]
-assert cu.version_report("2026.02.3", "6.18.71", tags, releases("6.18.71", "6.12.1")) == ""
+# Long term support: only the February release of an odd year, e.g. 2025.02.
+tags = ["2025.02", "2025.02.3", "2025.08", "2025.11.1", "2027.02-rc1"]
+same = releases("6.18.71", "6.12.1")
+assert cu.version_report("2025.02.3", "6.18.71", ["2025.02.3", "2024.11"], same) == ""
+assert cu.version_report("2026.11", "6.18.71", tags + ["2026.11"], same) == ""
 
-text = cu.version_report("2026.02.3", "6.18.71", tags + ["2026.02.10", "2026.02.4"],
+# A long term release: its point releases and the next long term series are news.
+text = cu.version_report("2025.02.3", "6.18.71", tags + ["2025.02.10", "2025.02.4"],
                          releases("6.18.102", "6.12.1"))
-assert "2026.02.10" in text and "6.18.102" in text, text
-# A newer long term series of Buildroot (YYYY.02) is news, other series are not.
-text = cu.version_report("2026.02.3", "6.18.71", tags + ["2027.02"], releases("6.18.71"))
-assert "2027.02" in text and "2026.08" not in text, text
+assert "2025.02.10" in text and "6.18.102" in text, text
+assert "2025.11" not in text, text
+text = cu.version_report("2025.02.3", "6.18.71", tags + ["2027.02", "2027.05"], same)
+assert "2027.02" in text and "2027.05" not in text, text
+
+# Any other release is cared for until the next one: every newer one is news.
+text = cu.version_report("2026.02.3", "6.18.71",
+                         ["2026.02.3", "2026.08.3", "2026.11", "2027.02-rc1"], same)
+assert "2026.11" in text and "keine Langzeitversion" in text, text
 # The kernel series disappears from kernel.org when its support ends.
-assert "nicht mehr" in cu.version_report("2026.02.3", "6.18.71", tags, releases("6.12.1"))
+assert "nicht mehr" in cu.version_report("2025.02.3", "6.18.71", tags, releases("6.12.1"))
 # An answer without the expected content must not look like "all up to date".
 for bad_tags, bad_releases in (([], releases("6.18.71")), (tags, {"releases": []})):
     try:
-        cu.version_report("2026.02.3", "6.18.71", bad_tags, bad_releases)
+        cu.version_report("2025.02.3", "6.18.71", bad_tags, bad_releases)
     except ValueError:
         pass
     else:
