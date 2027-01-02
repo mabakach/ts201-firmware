@@ -58,6 +58,24 @@ Dieses Image enthält den erzeugten **öffentlichen** Schlüssel. Es ist damit p
 
 Der Kernel darf höchstens 2 MB gross sein, weil QNAPs U-Boot nicht mehr lädt. Was zum Start nicht nötig ist (SATA, RAID, ext4, Netzwerk, SMB-Server), liegt als Modul im System. Dieses Image enthält keine Schlüssel und Passwörter. Schreiben: [Flash schreiben und zurück zu QNAP](../hardware/ts201-wiederherstellung.md).
 
+## Bau auf GitHub
+
+`.github/workflows/build.yml` läuft bei jedem Push auf `main`, bei jedem Pull Request und von Hand („Run workflow“):
+
+| Job | Inhalt |
+|---|---|
+| Tests in QEMU | Bau mit `ts201_qemu_defconfig`, `tests/test_build_sh.sh`, `tests/test.sh` |
+| Flash image | Bau mit `ts201_defconfig`, `tests/test_ts201_flash.py`; Update-Paket, Kernel, System und `SHA256SUMS` als Download `ts201-image` |
+
+Die Rückfalladresse kommt aus den Repository-Variablen `TS201_FALLBACK_ADDRESS`, `TS201_FALLBACK_GATEWAY` und `TS201_FALLBACK_DNS`; ohne sie gelten die Vorgaben. Die Dateien sind nicht signiert.
+
+### Release
+
+1. Die Version in `VERSION` erhöhen und nach `main` bringen.
+2. Den Tag `v<Version>` setzen und pushen. Passt er nicht zu `VERSION`, bricht der Bau ab.
+3. Sind beide Jobs grün, entsteht ein **Entwurf** eines Release mit den Dateien und den Quellen samt Lizenzen (`legal-info`).
+4. Das Update-Paket am Gerät prüfen, dann den Entwurf auf GitHub veröffentlichen.
+
 ## Aufrufe von `build.sh`
 
 | Aufruf | Wirkung |
