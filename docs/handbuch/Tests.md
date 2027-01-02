@@ -11,6 +11,7 @@ Bricht beim ersten fehlgeschlagenen Schritt ab.
 | Test | prüft |
 |---|---|
 | `tests/test_check_defconfig.py` | das Prüfskript für die Konfiguration selbst |
+| `tests/test_check_updates.py` | Berichte über neue Versionen und CVEs, Pflege der Issues (gegen ein nachgestelltes `gh`) |
 | `tests/test_backup_flash.sh` | die Flash-Sicherung gegen ein nachgestelltes Gerät |
 | `tests/test_ts201_pic.py` | `ts201-pic` und die LED-Anzeige bei RAID-Fehlern, gegen ein Pseudo-Terminal |
 | `tests/test_mkupdate.py` | Kopf des Update-Pakets, was beim Bau abgelehnt wird |

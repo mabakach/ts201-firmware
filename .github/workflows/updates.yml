@@ -1,0 +1,62 @@
+name: Updates
+
+on:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: updates
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  versions:
+    name: New releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare with kernel.org and Buildroot
+        run: |
+          python3 scripts/check_updates.py versions > "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+          sh scripts/report-issue.sh "Neue Versionen von Buildroot oder Linux" "$RUNNER_TEMP/report.md"
+
+  cves:
+    name: Open CVEs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+
+      # The tools of Buildroot, on the package list of the device image. Nothing
+      # is built. The copy of the NVD data takes about 5 GB.
+      - name: Check the packages against the NVD
+        run: |
+          ./build.sh ts201_defconfig
+          ./build.sh run sh -ec '
+              export MAKEFLAGS=O=/output BR2_DL_DIR=/dl
+              make -s show-info > /output/show-info.json
+              utils/generate-cyclonedx < /output/show-info.json > /output/sbom.json
+              git clone -q --depth 1 https://github.com/fkie-cad/nvd-json-data-feeds/ /dl/buildroot-nvd/git
+              support/scripts/cve-check --no-nvd-update --nvd-path /dl/buildroot-nvd \
+                  -i /output/sbom.json -o /output/cve.json
+              python3 /src/scripts/check_updates.py cves /output/cve.json /output/show-info.json \
+                  > /output/cve-report.md
+          '
+          ./build.sh run cat /output/cve-report.md > "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: File the report
+        run: sh scripts/report-issue.sh "Offene CVEs im Image" "$RUNNER_TEMP/report.md"
