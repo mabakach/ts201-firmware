@@ -76,6 +76,22 @@ Die Rückfalladresse kommt aus den Repository-Variablen `TS201_FALLBACK_ADDRESS`
 3. Sind beide Jobs grün, entsteht ein **Entwurf** eines Release mit den Dateien und den Quellen samt Lizenzen (`legal-info`).
 4. Das Update-Paket am Gerät prüfen, dann den Entwurf auf GitHub veröffentlichen.
 
+## Aktualität prüfen
+
+Zwei Helfer melden Neuerungen. Beide ändern am Image nichts. Sie laufen erst, wenn sie auf `main` liegen.
+
+- `.github/dependabot.yml`: Dependabot öffnet wöchentlich einen Pull Request, wenn es neue Versionen der GitHub Actions gibt.
+- `.github/workflows/updates.yml`: läuft montags und von Hand („Run workflow“) und pflegt zwei Issues:
+
+| Issue | Inhalt |
+|---|---|
+| Neue Versionen von Buildroot oder Linux | neuere Version von Buildroot oder dem Kernel, Ende der Kernel-Serie. Langzeitversionen von Buildroot sind nur die `.02`-Versionen ungerader Jahre; von einer solchen aus zählen nur ihre Punktversionen und die nächste Langzeitversion |
+| Offene CVEs im Image | laut NVD offene Schwachstellen der Pakete auf dem Gerät; beim Kernel nur ab Bewertung 7.0 |
+
+Ändert sich ein Bericht, kommt ein Kommentar dazu. Ist nichts mehr offen, wird das Issue geschlossen. Die CVE-Liste kennt nur Versionsnummern: ein Treffer heisst nicht, dass die TS-201 angreifbar ist.
+
+Die Pakete kommen aus Buildroot. Neue Paketversionen und die meisten Korrekturen bringt ein Update des Tags in `build/Containerfile` (`BUILDROOT_TAG` und `BUILDROOT_COMMIT`).
+
 ## Aufrufe von `build.sh`
 
 | Aufruf | Wirkung |

@@ -3,7 +3,7 @@ FROM docker.io/library/debian:trixie
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash bc binutils build-essential bzip2 ca-certificates cpio diffutils file \
     findutils g++ gcc git gzip ipxe-qemu make openssh-client patch perl python3 \
-    python3-pexpect qemu-system-ppc smbclient qemu-user rsync sed tar unzip wget which xz-utils \
+    python3-pexpect python3-setuptools qemu-system-ppc smbclient qemu-user rsync sed tar unzip wget which xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # Pinned Buildroot release; the build fails if the tag moves.

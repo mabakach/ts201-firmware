@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 python3 tests/test_check_defconfig.py
+python3 tests/test_check_updates.py
 sh tests/test_backup_flash.sh
 python3 tests/test_ts201_pic.py
 python3 tests/test_mkupdate.py
