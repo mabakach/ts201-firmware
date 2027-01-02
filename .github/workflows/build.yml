@@ -1,0 +1,144 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    name: Tests in QEMU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+
+      - name: Cache of the downloaded sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dl.tar
+          key: dl-qemu-${{ hashFiles('build/Containerfile', 'configs/ts201_qemu_defconfig', 'web/Cargo.lock') }}
+          restore-keys: dl-qemu-
+
+      - name: Restore the sources
+        run: |
+          if [ -f "$RUNNER_TEMP/dl.tar" ]; then
+              ./build.sh run tar -C /dl -xf - < "$RUNNER_TEMP/dl.tar"
+          fi
+
+      - name: Build
+        run: |
+          ./build.sh ts201_qemu_defconfig
+          ./build.sh all
+
+      - name: Test
+        run: |
+          sh tests/test_build_sh.sh
+          sh tests/test.sh
+
+      - name: Save the sources
+        run: ./build.sh run tar -C /dl -cf - . > "$RUNNER_TEMP/dl.tar"
+
+  image:
+    name: Flash image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      # Repository variables; empty means the defaults of ts201-web.
+      TS201_FALLBACK_ADDRESS: ${{ vars.TS201_FALLBACK_ADDRESS }}
+      TS201_FALLBACK_GATEWAY: ${{ vars.TS201_FALLBACK_GATEWAY }}
+      TS201_FALLBACK_DNS: ${{ vars.TS201_FALLBACK_DNS }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The tag names the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          if [ "$GITHUB_REF_NAME" != "v$(cat VERSION)" ]; then
+              echo "::error::tag $GITHUB_REF_NAME, but VERSION is $(cat VERSION)"
+              exit 1
+          fi
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+
+      - name: Cache of the downloaded sources
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dl.tar
+          key: dl-image-${{ hashFiles('build/Containerfile', 'configs/ts201_defconfig', 'web/Cargo.lock') }}
+          restore-keys: dl-image-
+
+      - name: Restore the sources
+        run: |
+          if [ -f "$RUNNER_TEMP/dl.tar" ]; then
+              ./build.sh run tar -C /dl -xf - < "$RUNNER_TEMP/dl.tar"
+          fi
+
+      - name: Build
+        run: |
+          ./build.sh ts201_defconfig
+          ./build.sh all
+
+      - name: Check the image
+        run: ./build.sh run python3 /src/tests/test_ts201_flash.py
+
+      - name: Collect the files
+        run: |
+          out="$RUNNER_TEMP/release"
+          mkdir "$out"
+          version=$(cat VERSION)
+          ./build.sh run cat "/output/images/ts201-$version.update" > "$out/ts201-$version.update"
+          for file in cuImage.ts201-nas rootfs.squashfs; do
+              ./build.sh run cat "/output/images/$file" > "$out/$file"
+          done
+          # The sources and licences of everything in the image, as the GPL asks.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+              ./build.sh legal-info
+              ./build.sh run tar -C /output -cf - legal-info > "$out/ts201-$version-sources.tar"
+          fi
+          (cd "$out" && sha256sum -- * > SHA256SUMS)
+
+      - name: Upload the files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ts201-image
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+
+      - name: Save the sources
+        run: ./build.sh run tar -C /dl -cf - . > "$RUNNER_TEMP/dl.tar"
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [test, image]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ts201-image
+          path: release
+
+      # A draft: the owner tries the package and publishes the release.
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag \
+              --title "TS-201 Firmware $GITHUB_REF_NAME" --generate-notes
